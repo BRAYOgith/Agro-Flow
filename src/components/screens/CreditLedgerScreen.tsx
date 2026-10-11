@@ -15,9 +15,9 @@ export const CreditLedgerScreen: React.FC<CreditLedgerScreenProps> = ({
   const [filterTab, setFilterTab] = useState<'All' | 'Current' | 'DueSoon' | 'Overdue'>('All');
   const [searchQuery, setSearchQuery] = useState('');
   const [activeFarmerForPayment, setActiveFarmerForPayment] = useState<FarmerRecord | null>(null);
-  const [paymentAmount, setPaymentAmount] = useState<number>(10000);
+  const [paymentAmount, setPaymentAmount] = useState<number>(0);
   const [paymentChannel, setPaymentChannel] = useState<'M-Pesa' | 'Cash' | 'Bank'>('M-Pesa');
-  const [receiptRef, setReceiptRef] = useState('QJD8910LM4');
+  const [receiptRef, setReceiptRef] = useState('');
 
   const filteredFarmers = farmers.filter((f) => {
     const matchesFilter =

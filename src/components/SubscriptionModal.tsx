@@ -34,8 +34,7 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
 }) => {
   const [selectedDays, setSelectedDays] = useState<number>(7);
   const [customAmount, setCustomAmount] = useState<string>('');
-  const [phoneNumber, setPhoneNumber] = useState<string>(subscription?.ownerPhone || '254712345678');
-  const [simulateInstant, setSimulateInstant] = useState<boolean>(true);
+  const [phoneNumber, setPhoneNumber] = useState<string>(subscription?.ownerPhone || '');
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [statusMessage, setStatusMessage] = useState<{ text: string; isError: boolean } | null>(null);
 
@@ -72,15 +71,9 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
     setStatusMessage(null);
 
     try {
-      const res = await api.topupSubscription(amount, phoneNumber, simulateInstant);
+      const res = await api.topupSubscription(amount, phoneNumber);
       setStatusMessage({ text: res.message, isError: false });
       onRefresh();
-      if (res.instantSettled) {
-        setTimeout(() => {
-          setStatusMessage(null);
-          onClose();
-        }, 3000);
-      }
     } catch (err: any) {
       setStatusMessage({ text: err.message || 'Failed to initiate M-Pesa prompt', isError: true });
     } finally {
@@ -312,21 +305,6 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
             </p>
           </div>
 
-          {/* Demo Simulation Toggle */}
-          <div className="p-3 bg-[#f2f3ff] rounded-lg border border-[#dae2fd] flex items-center justify-between">
-            <div className="space-y-0.5">
-              <span className="font-bold text-gray-800 block">Instant Settlement Simulation (Demo Mode)</span>
-              <span className="text-[10px] text-gray-600">Simulate immediate M-Pesa confirmation and license extension</span>
-            </div>
-            <input
-              type="checkbox"
-              checked={simulateInstant}
-              onChange={(e) => setSimulateInstant(e.target.checked)}
-              className="w-4 h-4 text-[#003b1b] rounded focus:ring-[#006a61] cursor-pointer"
-            />
-          </div>
-
-          {/* Action Buttons */}
           <div className="flex items-center justify-end gap-2 pt-2 border-t border-gray-200">
             <button
               type="button"

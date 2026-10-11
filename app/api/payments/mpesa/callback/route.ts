@@ -3,14 +3,7 @@ import { execute, queryOne } from '@/lib/db/index';
 import { verifyInternalSecret } from '@/lib/auth';
 
 function getExpectedSecret(): string {
-  const secret = process.env.DARAJA_WEBHOOK_SECRET;
-  if (!secret || secret.trim() === '') {
-    if (process.env.NODE_ENV === 'production') {
-      return '';
-    }
-    return 'agroflow-daraja-webhook-secret-2026';
-  }
-  return secret;
+  return process.env.DARAJA_WEBHOOK_SECRET || '';
 }
 
 export async function POST(request: Request) {

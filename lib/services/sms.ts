@@ -11,6 +11,7 @@ export interface SendSmsResult {
   messageId?: string;
   recipient: string;
   status: string;
+  error?: string;
 }
 
 export async function sendSms(options: SendSmsOptions): Promise<SendSmsResult> {
@@ -25,66 +26,73 @@ export async function sendSms(options: SendSmsOptions): Promise<SendSmsResult> {
     formattedPhone = `+${formattedPhone}`;
   }
 
-  if (username && apiKey && username !== 'sandbox' && apiKey !== 'your-africastalking-api-key') {
-    try {
-      const endpoint =
-        username === 'sandbox'
-          ? 'https://api.sandbox.africastalking.com/version1/messaging'
-          : 'https://api.africastalking.com/version1/messaging';
-
-      const bodyParams = new URLSearchParams();
-      bodyParams.append('username', username);
-      bodyParams.append('to', formattedPhone);
-      bodyParams.append('message', options.message);
-      if (senderId && senderId !== 'AGROFLOW') {
-        bodyParams.append('from', senderId);
-      }
-
-      const res = await fetch(endpoint, {
-        method: 'POST',
-        headers: {
-          apiKey: apiKey,
-          'Content-Type': 'application/x-www-form-urlencoded',
-          Accept: 'application/json',
-        },
-        body: bodyParams.toString(),
-      });
-
-      if (res.ok) {
-        const data = await res.json();
-        const recipientData = data.SMSMessageData?.Recipients?.[0];
-        const status = recipientData?.status || 'Sent';
-
-        try {
-          execute(
-            `INSERT INTO audit_logs (username, action, details) VALUES (?, ?, ?);`,
-            ['SYSTEM_SMS', 'SMS_DISPATCHED', `Sent SMS to ${formattedPhone}: ${options.message.substring(0, 50)}...`]
-          );
-        } catch {}
-
-        return {
-          success: status === 'Success' || status === 'Sent',
-          messageId: recipientData?.messageId,
-          recipient: formattedPhone,
-          status,
-        };
-      }
-    } catch {}
+  if (!username || !apiKey || username.trim() === '' || apiKey.trim() === '') {
+    return {
+      success: false,
+      recipient: formattedPhone,
+      status: 'NotConfigured',
+      error: 'AFRICASTALKING_USERNAME or AFRICASTALKING_API_KEY not configured in environment.',
+    };
   }
 
   try {
-    execute(
-      `INSERT INTO audit_logs (username, action, details) VALUES (?, ?, ?);`,
-      ['SYSTEM_SMS', 'SMS_FRAMEWORK_STANDBY', `Queued SMS to ${formattedPhone} (Framework Standby Mode): ${options.message}`]
-    );
-  } catch {}
+    const endpoint =
+      username === 'sandbox'
+        ? 'https://api.sandbox.africastalking.com/version1/messaging'
+        : 'https://api.africastalking.com/version1/messaging';
 
-  return {
-    success: true,
-    messageId: `MOCK-SMS-${Date.now()}`,
-    recipient: formattedPhone,
-    status: 'StandbyDispatched',
-  };
+    const bodyParams = new URLSearchParams();
+    bodyParams.append('username', username);
+    bodyParams.append('to', formattedPhone);
+    bodyParams.append('message', options.message);
+    if (senderId && senderId !== 'AGROFLOW') {
+      bodyParams.append('from', senderId);
+    }
+
+    const res = await fetch(endpoint, {
+      method: 'POST',
+      headers: {
+        apiKey: apiKey,
+        'Content-Type': 'application/x-www-form-urlencoded',
+        Accept: 'application/json',
+      },
+      body: bodyParams.toString(),
+    });
+
+    if (res.ok) {
+      const data = await res.json();
+      const recipientData = data.SMSMessageData?.Recipients?.[0];
+      const status = recipientData?.status || 'Sent';
+
+      try {
+        execute(
+          `INSERT INTO audit_logs (username, action, details) VALUES (?, ?, ?);`,
+          ['SYSTEM_SMS', 'SMS_DISPATCHED', `Sent SMS to ${formattedPhone}: ${options.message.substring(0, 50)}...`]
+        );
+      } catch {}
+
+      return {
+        success: status === 'Success' || status === 'Sent',
+        messageId: recipientData?.messageId,
+        recipient: formattedPhone,
+        status,
+      };
+    }
+
+    return {
+      success: false,
+      recipient: formattedPhone,
+      status: 'Failed',
+      error: 'Failed to send SMS via Africa\'s Talking gateway.',
+    };
+  } catch (err: any) {
+    return {
+      success: false,
+      recipient: formattedPhone,
+      status: 'Error',
+      error: err.message,
+    };
+  }
 }
 
 export async function sendReceiptSms(phone: string, farmerName: string, amount: number, ref: string): Promise<SendSmsResult> {

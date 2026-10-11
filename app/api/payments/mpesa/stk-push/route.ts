@@ -41,12 +41,22 @@ export async function POST(request: Request) {
       passkey,
     });
 
+    if (!result.success) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: result.error || result.responseDescription,
+          customerMessage: result.customerMessage,
+        },
+        { status: 400 }
+      );
+    }
+
     return NextResponse.json({
-      success: result.success,
+      success: true,
       checkoutRequestId: result.checkoutRequestId,
       merchantRequestId: result.merchantRequestId,
       customerMessage: result.customerMessage,
-      isSimulated: result.isSimulated,
       phone,
       amount,
     });

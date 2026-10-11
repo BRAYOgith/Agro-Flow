@@ -302,16 +302,15 @@ class ApiService {
     return this.handleResponse<{ success: boolean; message: string }>(res, 'Failed to update daily rate');
   }
 
-  async topupSubscription(amount: number, phone: string, simulateInstantSuccess = false, storeId = 'store-01') {
+  async topupSubscription(amount: number, phone: string, storeId = 'store-01') {
     const headers = await this.ensureHeaders();
     const res = await fetch('/api/saas/topup', {
       method: 'POST',
       headers,
-      body: JSON.stringify({ storeId, amount, phone, simulateInstantSuccess }),
+      body: JSON.stringify({ storeId, amount, phone }),
     });
     return this.handleResponse<{
       success: boolean;
-      instantSettled?: boolean;
       checkoutRequestId: string;
       daysAdded?: number;
       message: string;

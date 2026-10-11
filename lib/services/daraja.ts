@@ -17,7 +17,7 @@ export interface DarajaStkResponse {
   responseCode: string;
   responseDescription: string;
   customerMessage: string;
-  isSimulated?: boolean;
+  error?: string;
 }
 
 export async function getDarajaAccessToken(customKey?: string, customSecret?: string): Promise<string | null> {
@@ -49,9 +49,34 @@ export async function getDarajaAccessToken(customKey?: string, customSecret?: st
 }
 
 export async function initiateDarajaStkPush(params: DarajaStkRequest): Promise<DarajaStkResponse> {
+  const shortcode = params.shortcode || process.env.DARAJA_SHORTCODE;
+  const passkey = params.passkey || process.env.DARAJA_PASSKEY;
+
+  if (!shortcode || !passkey) {
+    return {
+      success: false,
+      merchantRequestId: '',
+      checkoutRequestId: '',
+      responseCode: '400',
+      responseDescription: 'Missing Daraja Shortcode or Passkey in configuration.',
+      customerMessage: 'M-Pesa payment gateway is not fully configured in environment.',
+      error: 'Missing DARAJA_SHORTCODE or DARAJA_PASSKEY.',
+    };
+  }
+
   const token = await getDarajaAccessToken(params.consumerKey, params.consumerSecret);
-  const shortcode = params.shortcode || process.env.DARAJA_SHORTCODE || '174379';
-  const passkey = params.passkey || process.env.DARAJA_PASSKEY || 'bfb279f9aa9bdbcf158e97dd71a467cd2e0c893059b10f78e6b72ada1ed2c919';
+  if (!token) {
+    return {
+      success: false,
+      merchantRequestId: '',
+      checkoutRequestId: '',
+      responseCode: '401',
+      responseDescription: 'Unable to authenticate with Safaricom Daraja API.',
+      customerMessage: 'M-Pesa authorization failed. Verify Daraja Consumer Key and Secret.',
+      error: 'Authentication failed: Invalid DARAJA_CONSUMER_KEY or DARAJA_CONSUMER_SECRET.',
+    };
+  }
+
   const env = process.env.DARAJA_ENVIRONMENT === 'production' ? 'api' : 'sandbox';
 
   let formattedPhone = params.phone.replace(/\s+/g, '').replace('+', '');
@@ -68,55 +93,61 @@ export async function initiateDarajaStkPush(params: DarajaStkRequest): Promise<D
     process.env.DARAJA_CALLBACK_URL ||
     `${process.env.APP_URL || 'https://agroflow.co.ke'}/api/payments/mpesa/callback`;
 
-  if (token) {
-    try {
-      const url = `https://${env}.safaricom.co.ke/mpesa/stkpush/v1/processrequest`;
-      const payload = {
-        BusinessShortCode: shortcode,
-        Password: password,
-        Timestamp: timestamp,
-        TransactionType: 'CustomerPayBillOnline',
-        Amount: Math.round(params.amount),
-        PartyA: formattedPhone,
-        PartyB: shortcode,
-        PhoneNumber: formattedPhone,
-        CallBackURL: callbackUrl,
-        AccountReference: params.accountReference.substring(0, 12),
-        TransactionDesc: (params.transactionDesc || 'AgroFlow Payment').substring(0, 13),
+  try {
+    const url = `https://${env}.safaricom.co.ke/mpesa/stkpush/v1/processrequest`;
+    const payload = {
+      BusinessShortCode: shortcode,
+      Password: password,
+      Timestamp: timestamp,
+      TransactionType: 'CustomerPayBillOnline',
+      Amount: Math.round(params.amount),
+      PartyA: formattedPhone,
+      PartyB: shortcode,
+      PhoneNumber: formattedPhone,
+      CallBackURL: callbackUrl,
+      AccountReference: params.accountReference.substring(0, 12),
+      TransactionDesc: (params.transactionDesc || 'AgroFlow Payment').substring(0, 13),
+    };
+
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(payload),
+    });
+
+    const data = await res.json();
+    if (res.ok && data.ResponseCode === '0') {
+      return {
+        success: true,
+        merchantRequestId: data.MerchantRequestID,
+        checkoutRequestId: data.CheckoutRequestID,
+        responseCode: data.ResponseCode,
+        responseDescription: data.ResponseDescription,
+        customerMessage: data.CustomerMessage || 'STK Push prompt dispatched to customer.',
       };
+    }
 
-      const res = await fetch(url, {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${token}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify(payload),
-      });
-
-      if (res.ok) {
-        const data = await res.json();
-        return {
-          success: true,
-          merchantRequestId: data.MerchantRequestID,
-          checkoutRequestId: data.CheckoutRequestID,
-          responseCode: data.ResponseCode,
-          responseDescription: data.ResponseDescription,
-          customerMessage: data.CustomerMessage || 'STK Push sent. Prompting farmer for PIN.',
-          isSimulated: false,
-        };
-      }
-    } catch {}
+    return {
+      success: false,
+      merchantRequestId: data.MerchantRequestID || '',
+      checkoutRequestId: data.CheckoutRequestID || '',
+      responseCode: data.ResponseCode || '500',
+      responseDescription: data.ResponseDescription || 'STK push rejected by Safaricom.',
+      customerMessage: data.CustomerMessage || 'Failed to initiate STK push.',
+      error: data.errorMessage || data.ResponseDescription,
+    };
+  } catch (err: any) {
+    return {
+      success: false,
+      merchantRequestId: '',
+      checkoutRequestId: '',
+      responseCode: '500',
+      responseDescription: err.message || 'Network error communicating with Safaricom.',
+      customerMessage: 'Network error connecting to M-Pesa gateway.',
+      error: err.message,
+    };
   }
-
-  const simulatedCheckoutId = `ws_CO_${Date.now()}_${Math.floor(10000 + Math.random() * 90000)}`;
-  return {
-    success: true,
-    merchantRequestId: `MR-${Date.now()}`,
-    checkoutRequestId: simulatedCheckoutId,
-    responseCode: '0',
-    responseDescription: 'Success. Request accepted for processing (Framework Standby Mode)',
-    customerMessage: `STK push prompt sent to ${formattedPhone} for KES ${params.amount.toLocaleString()}. Enter M-Pesa PIN on handset.`,
-    isSimulated: true,
-  };
 }

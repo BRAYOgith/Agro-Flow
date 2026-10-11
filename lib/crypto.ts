@@ -3,13 +3,11 @@ import crypto from 'crypto';
 const RAW_ENCRYPTION_KEY = process.env.ENCRYPTION_KEY;
 
 function getMasterKey(): Buffer {
-  if (RAW_ENCRYPTION_KEY && RAW_ENCRYPTION_KEY.trim() !== '') {
-    return crypto.createHash('sha256').update(RAW_ENCRYPTION_KEY).digest();
+  const key = process.env.ENCRYPTION_KEY;
+  if (!key || key.trim() === '') {
+    throw new Error('Fatal Security Error: ENCRYPTION_KEY environment variable is required.');
   }
-  if (process.env.NODE_ENV === 'production') {
-    throw new Error('Fatal Security Error: ENCRYPTION_KEY environment variable is required in production.');
-  }
-  return crypto.createHash('sha256').update('agroflow-dev-local-master-key-seed-32bytes').digest();
+  return crypto.createHash('sha256').update(key).digest();
 }
 
 const ALGORITHM = 'aes-256-gcm';

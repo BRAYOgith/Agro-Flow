@@ -62,15 +62,6 @@ export default function Home() {
       setDenominations(denData);
       setInwardLines(inwData);
       if (subData) setSubscription(subData);
-
-      // Seed initial active cart item if empty
-      if (prodsData.length >= 3 && cart.length === 0) {
-        setCart([
-          { product: prodsData[0], quantity: 2 },
-          { product: prodsData[1], quantity: 1 },
-          { product: prodsData[2], quantity: 1 },
-        ]);
-      }
     } catch (err: any) {
       console.error('Error loading API data:', err);
     }

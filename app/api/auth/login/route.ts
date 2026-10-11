@@ -7,10 +7,7 @@ import jwt from 'jsonwebtoken';
 function getJwtSecret(): string {
   const secret = process.env.JWT_SECRET;
   if (!secret || secret.trim() === '') {
-    if (process.env.NODE_ENV === 'production') {
-      throw new Error('Fatal Security Error: JWT_SECRET environment variable is missing.');
-    }
-    return 'agroflow-local-dev-session-secret-64-character-entropy-standard';
+    throw new Error('Fatal Security Error: JWT_SECRET environment variable is missing.');
   }
   return secret;
 }

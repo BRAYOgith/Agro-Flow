@@ -164,13 +164,25 @@ export const ShiftCloseScreen: React.FC<ShiftCloseScreenProps> = ({
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-100 font-mono">
-              <tr className="hover:bg-gray-50">
-                <td className="py-2 px-3 font-bold">QJD8491LK2</td>
-                <td className="py-2 px-3 text-gray-500 font-sans">14:28:10</td>
-                <td className="py-2 px-3 font-sans">Peter Njoroge Gikunju</td>
-                <td className="py-2 px-3 text-right font-bold text-[#003b1b]">KES 9,550</td>
-                <td className="py-2 px-3 text-center text-emerald-700 font-bold font-sans">Verified</td>
-              </tr>
+              {transactions.filter((t) => t.channel === 'M-Pesa').length === 0 ? (
+                <tr>
+                  <td colSpan={5} className="py-4 text-center text-gray-400 font-sans">
+                    No M-Pesa transactions recorded in current shift.
+                  </td>
+                </tr>
+              ) : (
+                transactions
+                  .filter((t) => t.channel === 'M-Pesa')
+                  .map((t) => (
+                    <tr key={t.id} className="hover:bg-gray-50">
+                      <td className="py-2 px-3 font-bold">{t.channelRef || t.id}</td>
+                      <td className="py-2 px-3 text-gray-500 font-sans">{t.time}</td>
+                      <td className="py-2 px-3 font-sans">{t.farmerName}</td>
+                      <td className="py-2 px-3 text-right font-bold text-[#003b1b]">KES {t.totalAmount.toLocaleString()}</td>
+                      <td className="py-2 px-3 text-center text-emerald-700 font-bold font-sans">{t.status}</td>
+                    </tr>
+                  ))
+              )}
             </tbody>
           </table>
         </div>

@@ -2,13 +2,7 @@ import { NextResponse } from 'next/server';
 import { queryOne, execute } from '@/lib/db/index';
 import { verifyInternalSecret } from '@/lib/auth';
 
-const EXPECTED_SAAS_SECRET = process.env.SAAS_WEBHOOK_SECRET || 'agroflow-saas-webhook-secret-2026';
-
-/**
- * Safaricom M-Pesa Daraja Webhook for AgroFlow SaaS Subscription Recharges
- * Validates cryptographic/shared secret using constant-time evaluation to prevent fraudulent recharges.
- * Implements strict idempotency: duplicate callbacks with the same M-Pesa receipt are rejected.
- */
+const EXPECTED_SAAS_SECRET = process.env.SAAS_WEBHOOK_SECRET || '';
 export async function POST(request: Request) {
   try {
     const { searchParams } = new URL(request.url);

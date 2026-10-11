@@ -2,14 +2,7 @@ import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
 
 function getJwtSecret(): string {
-  const secret = process.env.JWT_SECRET;
-  if (!secret || secret.trim() === '') {
-    if (process.env.NODE_ENV === 'production') {
-      return '';
-    }
-    return 'agroflow-local-dev-session-secret-64-character-entropy-standard';
-  }
-  return secret;
+  return process.env.JWT_SECRET || '';
 }
 
 async function verifyToken(token: string): Promise<any | null> {
