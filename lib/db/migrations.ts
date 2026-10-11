@@ -149,38 +149,43 @@ const MIGRATIONS: Migration[] = [
     },
   },
   {
-    version: '1.3.0',
-    name: 'saas_billing_and_tenant_security',
+    version: '1.4.0',
+    name: 'security_bcdr_and_shift_hardening',
     up: () => {
       execScript(`
-        CREATE TABLE IF NOT EXISTS store_subscription (
-          store_id TEXT PRIMARY KEY,
-          store_name TEXT NOT NULL,
-          owner_phone TEXT NOT NULL,
-          daily_rate INTEGER DEFAULT 100,
-          wallet_balance REAL DEFAULT 0,
-          licensed_until TEXT NOT NULL,
-          subscription_status TEXT DEFAULT 'active',
-          daraja_type TEXT DEFAULT 'BuyGoods',
-          daraja_shortcode TEXT,
-          daraja_consumer_key_encrypted TEXT,
-          daraja_consumer_secret_encrypted TEXT,
-          daraja_passkey_encrypted TEXT,
-          daraja_active INTEGER DEFAULT 0,
-          updated_at TEXT DEFAULT (datetime('now'))
+        CREATE TABLE IF NOT EXISTS shift_records (
+          id TEXT PRIMARY KEY,
+          cashier_id TEXT NOT NULL,
+          cashier_name TEXT NOT NULL,
+          opened_at TEXT DEFAULT (datetime('now')),
+          closed_at TEXT,
+          opening_float REAL DEFAULT 0,
+          closing_cash REAL,
+          expected_cash REAL,
+          variance REAL,
+          manager_name TEXT,
+          status TEXT DEFAULT 'open'
         );
 
-        CREATE TABLE IF NOT EXISTS saas_payment_logs (
+        CREATE TABLE IF NOT EXISTS sms_outbox (
           id TEXT PRIMARY KEY,
-          store_id TEXT NOT NULL,
-          mpesa_receipt TEXT UNIQUE NOT NULL,
-          amount REAL NOT NULL,
-          phone TEXT NOT NULL,
-          days_added INTEGER NOT NULL,
-          processed_at TEXT DEFAULT (datetime('now'))
+          recipient_phone TEXT NOT NULL,
+          message TEXT NOT NULL,
+          status TEXT DEFAULT 'queued',
+          provider_ref TEXT,
+          created_at TEXT DEFAULT (datetime('now'))
         );
       `);
-      execute(`INSERT OR REPLACE INTO system_info (key, value) VALUES ('version', '1.3.0');`);
+
+      try {
+        execute('ALTER TABLE users ADD COLUMN email TEXT;');
+      } catch {}
+
+      try {
+        execute('ALTER TABLE users ADD COLUMN pin_hash TEXT;');
+      } catch {}
+
+      execute(`INSERT OR REPLACE INTO system_info (key, value) VALUES ('version', '1.4.0');`);
     },
   },
 ];

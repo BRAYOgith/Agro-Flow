@@ -1,6 +1,4 @@
 import { NextResponse } from 'next/server';
-import { runMigrations } from '@/lib/db/migrations';
-import { seedInitialData } from '@/lib/db/seed';
 import { queryAll, execute } from '@/lib/db/index';
 import { requireAuth, sanitizeHeaderValue, AuthError } from '@/lib/auth';
 import { ShiftTransaction } from '@/src/types';
@@ -10,8 +8,6 @@ export const dynamic = 'force-dynamic';
 export async function GET(request: Request) {
   try {
     await requireAuth(request);
-    runMigrations();
-    await seedInitialData();
 
     const transactions = queryAll<ShiftTransaction>(
       'SELECT * FROM transactions ORDER BY created_at DESC;'
@@ -34,10 +30,9 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'Valid transaction totalAmount is required' }, { status: 400 });
     }
 
-    const id = tx.id || `#TRX-${Math.floor(1000 + Math.random() * 9000)}`;
+    const id = tx.id || `#TRX-${Math.floor(100000 + Math.random() * 900000)}`;
     const time = tx.time || new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 
-    // Defensive CRLF sanitization to prevent header/log/SMS injection attacks
     const cleanFarmerName = sanitizeHeaderValue(tx.farmerName || 'Walk-in Customer');
     const cleanAgriculturalBlock = sanitizeHeaderValue(tx.agriculturalBlock || 'Kerugoya Branch');
     const cleanItemsSummary = sanitizeHeaderValue(tx.itemsSummary || 'Counter inputs purchase');

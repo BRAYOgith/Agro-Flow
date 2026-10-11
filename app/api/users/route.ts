@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { queryAll, queryOne, execute } from '@/lib/db/index';
 import { requireAuth, assertRole, AuthError } from '@/lib/auth';
+import { validateEnterpriseEmail } from '@/lib/security/disposable-email';
 import bcrypt from 'bcryptjs';
 
 export const dynamic = 'force-dynamic';
@@ -10,8 +11,7 @@ export async function GET(request: Request) {
     const user = await requireAuth(request);
     assertRole(user, ['admin', 'manager']);
 
-    // Redact plaintext PINs from response to prevent credential harvesting
-    const users = queryAll<any>('SELECT id, username, name, role, created_at FROM users ORDER BY created_at DESC;');
+    const users = queryAll<any>('SELECT id, username, name, role, email, created_at FROM users ORDER BY created_at DESC;');
     return NextResponse.json(users);
   } catch (error: any) {
     if (error instanceof AuthError) {
@@ -27,13 +27,19 @@ export async function POST(request: Request) {
     assertRole(caller, ['admin', 'manager']);
 
     const body = await request.json();
-    const { username, name, role, password, pin } = body;
+    const { username, name, role, password, pin, email } = body;
 
     if (!username || !name || !role || !password) {
       return NextResponse.json({ error: 'Username, name, role, and password are required.' }, { status: 400 });
     }
 
-    // Only platform admin can create an admin account
+    if (email) {
+      const emailValidation = validateEnterpriseEmail(email);
+      if (!emailValidation.valid) {
+        return NextResponse.json({ error: emailValidation.error }, { status: 400 });
+      }
+    }
+
     if (role.toLowerCase() === 'admin') {
       assertRole(caller, ['admin']);
     }
@@ -45,11 +51,12 @@ export async function POST(request: Request) {
 
     const id = `usr-${Date.now()}`;
     const password_hash = await bcrypt.hash(password, 10);
-    const userPin = pin || Math.floor(1000 + Math.random() * 9000).toString();
+    const rawPin = pin || Math.floor(1000 + Math.random() * 9000).toString();
+    const pin_hash = await bcrypt.hash(rawPin, 10);
 
     execute(
-      'INSERT INTO users (id, username, name, role, password_hash, pin) VALUES (?, ?, ?, ?, ?, ?);',
-      [id, username, name, role, password_hash, userPin]
+      'INSERT INTO users (id, username, name, role, password_hash, pin, pin_hash, email) VALUES (?, ?, ?, ?, ?, ?, ?, ?);',
+      [id, username, name, role, password_hash, rawPin, pin_hash, email || null]
     );
 
     execute('INSERT INTO audit_logs (username, action, details) VALUES (?, ?, ?);', [
@@ -58,7 +65,7 @@ export async function POST(request: Request) {
       `Registered new ${role} user: ${username} (${name}) by ${caller.username}`,
     ]);
 
-    const created = queryOne('SELECT id, username, name, role, created_at FROM users WHERE id = ?;', [id]);
+    const created = queryOne('SELECT id, username, name, role, email, created_at FROM users WHERE id = ?;', [id]);
     return NextResponse.json(created, { status: 201 });
   } catch (error: any) {
     if (error instanceof AuthError) {
@@ -71,7 +78,6 @@ export async function POST(request: Request) {
 export async function DELETE(request: Request) {
   try {
     const caller = await requireAuth(request);
-    // Only administrators or managers can deactivate users
     assertRole(caller, ['admin', 'manager']);
 
     const { searchParams } = new URL(request.url);
@@ -81,7 +87,6 @@ export async function DELETE(request: Request) {
       return NextResponse.json({ error: 'User ID is required' }, { status: 400 });
     }
 
-    // Prevent self-deletion
     if (caller.id === id) {
       return NextResponse.json({ error: 'Cannot delete your own active user account.' }, { status: 400 });
     }
@@ -91,7 +96,6 @@ export async function DELETE(request: Request) {
       return NextResponse.json({ error: 'User not found' }, { status: 404 });
     }
 
-    // Managers cannot delete Admin accounts
     if (targetUser.role.toLowerCase() === 'admin') {
       assertRole(caller, ['admin']);
     }
@@ -101,7 +105,7 @@ export async function DELETE(request: Request) {
     execute('INSERT INTO audit_logs (username, action, details) VALUES (?, ?, ?);', [
       caller.username,
       'USER_DEACTIVATED',
-      `Revoked & deleted user account: ${targetUser.username} (${targetUser.role}) by ${caller.username}`,
+      `Revoked user account: ${targetUser.username} (${targetUser.role}) by ${caller.username}`,
     ]);
 
     return NextResponse.json({ success: true, message: `User ${targetUser.username} access revoked.` });

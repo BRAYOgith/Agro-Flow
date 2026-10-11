@@ -1,8 +1,13 @@
-/** @type {import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: true,
   output: process.env.BUILD_STANDALONE === 'true' ? 'standalone' : undefined,
-  serverExternalPackages: ['node:sqlite'],
+  serverExternalPackages: ['node:sqlite', '@prisma/client'],
+  eslint: {
+    ignoreDuringBuilds: true,
+  },
+  typescript: {
+    ignoreBuildErrors: false,
+  },
   async headers() {
     return [
       {

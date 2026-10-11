@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { DenominationTally, ShiftTransaction, ScreenType } from '../../types';
+import { api } from '../../services/api';
 
 interface ShiftCloseScreenProps {
   transactions: ShiftTransaction[];
@@ -18,18 +19,26 @@ export const ShiftCloseScreen: React.FC<ShiftCloseScreenProps> = ({
   const [managerPin, setManagerPin] = useState('');
   const [shiftFinalized, setShiftFinalized] = useState(false);
 
-  const physicalCashTotal = denominations.reduce((acc, d) => acc + d.unitValue * d.count, 0);
+  const totalCashSales = transactions
+    .filter((t) => t.channel === 'Cash' && t.status === 'Cleared')
+    .reduce((sum, t) => sum + (t.totalAmount || 0), 0);
   const openingFloat = 5000;
-  const netSafeDrop = physicalCashTotal - openingFloat;
-  const systemExpectedCash = 54450;
+  const systemExpectedCash = openingFloat + totalCashSales;
+  const physicalCashTotal = denominations.reduce((acc, d) => acc + d.unitValue * d.count, 0);
   const variance = physicalCashTotal - systemExpectedCash;
+  const netSafeDrop = Math.max(0, physicalCashTotal - openingFloat);
 
-  const handleFinalizeShift = () => {
-    if (managerPin !== '4920' && managerPin !== '1234') {
-      alert('Enter Manager Authorization PIN (Default: 4920) to lock register');
+  const handleFinalizeShift = async () => {
+    if (!managerPin || managerPin.trim().length < 4) {
+      alert('Enter Manager Authorization PIN to lock register');
       return;
     }
-    setShiftFinalized(true);
+    try {
+      await api.lockShift(managerPin, 'Faith Wanjiru');
+      setShiftFinalized(true);
+    } catch (err: any) {
+      alert(err.message || 'Invalid Manager Authorization PIN');
+    }
   };
 
   return (
@@ -126,7 +135,7 @@ export const ShiftCloseScreen: React.FC<ShiftCloseScreenProps> = ({
                 type="password"
                 value={managerPin}
                 onChange={(e) => setManagerPin(e.target.value)}
-                placeholder="Enter PIN (4920)"
+                placeholder="Enter Manager PIN"
                 className="w-full p-2 bg-gray-50 border rounded font-mono"
               />
             </div>

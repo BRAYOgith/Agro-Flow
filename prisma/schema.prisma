@@ -1,0 +1,190 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model User {
+  id           String   @id @default(uuid())
+  username     String   @unique
+  name         String
+  role         String
+  passwordHash String   @map("password_hash")
+  pinHash      String   @map("pin_hash")
+  email        String?  @unique
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  @@map("users")
+}
+
+model Product {
+  id            String   @id @default(uuid())
+  name          String
+  category      String
+  categoryType  String   @map("category_type")
+  packageSpec   String?  @map("package_spec")
+  actives       String?
+  pcpbReg       String?  @map("pcpb_reg")
+  supplier      String?
+  batchNo       String?  @map("batch_no")
+  expiryDate    String?  @map("expiry_date")
+  daysToExpiry  Int      @default(0) @map("days_to_expiry")
+  stockCount    Int      @default(0) @map("stock_count")
+  unit          String?
+  minStock      Int      @default(0) @map("min_stock")
+  costPrice     Float    @default(0) @map("cost_price")
+  retailPrice   Float    @default(0) @map("retail_price")
+  marginPercent Float    @default(0) @map("margin_percent")
+  taxExempt     Boolean  @default(false) @map("tax_exempt")
+  urgent        Boolean  @default(false)
+  dosageNote    String?  @map("dosage_note")
+  shelfLocation String?  @map("shelf_location")
+  kephisTagged  Boolean  @default(false) @map("kephis_tagged")
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  @@map("products")
+}
+
+model Farmer {
+  id                 String   @id @default(uuid())
+  nationalId         String   @map("national_id")
+  name               String
+  phone              String
+  location           String?
+  acreage            Float    @default(0)
+  crops              String?
+  cooperative        String?
+  coopMemberNo       String?  @map("coop_member_no")
+  verificationStatus String?  @map("verification_status")
+  creditLimit        Float    @default(0) @map("credit_limit")
+  outstandingBalance Float    @default(0) @map("outstanding_balance")
+  dueDate            String?  @map("due_date")
+  daysOverdue        Int      @default(0) @map("days_overdue")
+  lastPurchaseDate   String?  @map("last_purchase_date")
+  status             String   @default("good")
+  notes              String?
+  soilPh             Float?   @map("soil_ph")
+  agronomistAdvisor  String?  @map("agronomist_advisor")
+  createdAt          DateTime @default(now()) @map("created_at")
+  updatedAt          DateTime @updatedAt @map("updated_at")
+
+  @@map("farmers")
+}
+
+model Transaction {
+  id                 String   @id @default(uuid())
+  time               String
+  type               String
+  farmerName         String   @map("farmer_name")
+  agriculturalBlock  String?  @map("agricultural_block")
+  itemsSummary       String   @map("items_summary")
+  totalAmount        Float    @default(0) @map("total_amount")
+  channel            String
+  channelRef         String?  @map("channel_ref")
+  status             String
+  creditAmount       Float?   @map("credit_amount")
+  createdAt          DateTime @default(now()) @map("created_at")
+
+  @@map("transactions")
+}
+
+model Denomination {
+  denomination String @id
+  unitValue    Int    @map("unit_value")
+  count        Int    @default(0)
+  subtotal     Float  @default(0)
+
+  @@map("denominations")
+}
+
+model InwardLine {
+  id        String  @id @default(uuid())
+  sku       String
+  spec      String?
+  batchNo   String? @map("batch_no")
+  pcpbNo    String? @map("pcpb_no")
+  expiry    String?
+  ordered   Int     @default(0)
+  received  Int     @default(0)
+  condition String?
+  unitCost  Float   @default(0) @map("unit_cost")
+  extended  Float   @default(0)
+  status    String
+  isFlagged Boolean @default(false) @map("is_flagged")
+
+  @@map("inward_lines")
+}
+
+model AuditLog {
+  id        Int      @id @default(autoincrement())
+  timestamp DateTime @default(now())
+  username  String
+  action    String
+  details   String?
+  prevHash  String?  @map("prev_hash")
+  hash      String?
+
+  @@map("audit_logs")
+}
+
+model ShiftRecord {
+  id                 String    @id @default(uuid())
+  cashierId          String    @map("cashier_id")
+  cashierName        String    @map("cashier_name")
+  openedAt           DateTime  @default(now()) @map("opened_at")
+  closedAt           DateTime? @map("closed_at")
+  openingFloat       Float     @default(0) @map("opening_float")
+  closingCash        Float?    @map("closing_cash")
+  expectedCash       Float?    @map("expected_cash")
+  variance           Float?
+  managerName        String?   @map("manager_name")
+  status             String    @default("open")
+
+  @@map("shift_records")
+}
+
+model StoreSubscription {
+  storeId                        String   @id @map("store_id")
+  storeName                      String   @map("store_name")
+  ownerPhone                     String   @map("owner_phone")
+  dailyRate                      Int      @default(100) @map("daily_rate")
+  walletBalance                  Float    @default(0) @map("wallet_balance")
+  licensedUntil                  DateTime @map("licensed_until")
+  subscriptionStatus             String   @default("active") @map("subscription_status")
+  darajaType                     String   @default("BuyGoods") @map("daraja_type")
+  darajaShortcode                String?  @map("daraja_shortcode")
+  darajaConsumerKeyEncrypted     String?  @map("daraja_consumer_key_encrypted")
+  darajaConsumerSecretEncrypted  String?  @map("daraja_consumer_secret_encrypted")
+  darajaPasskeyEncrypted         String?  @map("daraja_passkey_encrypted")
+  darajaActive                   Boolean  @default(false) @map("daraja_active")
+  updatedAt                      DateTime @default(now()) @updatedAt @map("updated_at")
+
+  @@map("store_subscription")
+}
+
+model SaasPaymentLog {
+  id           String   @id @default(uuid())
+  storeId      String   @map("store_id")
+  mpesaReceipt String   @unique @map("mpesa_receipt")
+  amount       Float
+  phone        String
+  daysAdded    Int      @map("days_added")
+  processedAt  DateTime @default(now()) @map("processed_at")
+
+  @@map("saas_payment_logs")
+}
+
+model SmsOutbox {
+  id             String   @id @default(uuid())
+  recipientPhone String   @map("recipient_phone")
+  message        String
+  status         String   @default("queued")
+  providerRef    String?  @map("provider_ref")
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  @@map("sms_outbox")
+}

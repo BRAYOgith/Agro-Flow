@@ -2,7 +2,16 @@ import { headers } from 'next/headers';
 import jwt from 'jsonwebtoken';
 import { queryOne } from '@/lib/db/index';
 
-export const JWT_SECRET = process.env.JWT_SECRET || 'agroflow-enterprise-secret-key-2026';
+function getJwtSecret(): string {
+  const secret = process.env.JWT_SECRET;
+  if (!secret || secret.trim() === '') {
+    if (process.env.NODE_ENV === 'production') {
+      throw new Error('Fatal Security Error: JWT_SECRET environment variable is missing.');
+    }
+    return 'agroflow-local-dev-session-secret-64-character-entropy-standard';
+  }
+  return secret;
+}
 
 export interface AuthUser {
   id: string;
@@ -21,14 +30,9 @@ export class AuthError extends Error {
   }
 }
 
-/**
- * Extracts and cryptographically verifies the authenticated user from the request.
- * Validates JWT signature and confirms the user account is active in the database.
- */
 export async function requireAuth(request?: Request): Promise<AuthUser> {
   let token: string | undefined;
 
-  // 1. Check request object if provided
   if (request) {
     const authHeader = request.headers.get('authorization');
     if (authHeader && authHeader.startsWith('Bearer ')) {
@@ -42,7 +46,6 @@ export async function requireAuth(request?: Request): Promise<AuthUser> {
     }
   }
 
-  // 2. Fall back to Next.js headers()
   if (!token) {
     try {
       const headerList = await headers();
@@ -56,9 +59,7 @@ export async function requireAuth(request?: Request): Promise<AuthUser> {
           if (match) token = match[1];
         }
       }
-    } catch {
-      // headers() context may not be available outside Next server request lifecycle
-    }
+    } catch {}
   }
 
   if (!token) {
@@ -66,9 +67,8 @@ export async function requireAuth(request?: Request): Promise<AuthUser> {
   }
 
   try {
-    const decoded = jwt.verify(token, JWT_SECRET) as AuthUser;
+    const decoded = jwt.verify(token, getJwtSecret()) as AuthUser;
 
-    // Verify user exists and is active in database
     const userInDb = queryOne<{ id: string; username: string; name: string; role: string }>(
       'SELECT id, username, name, role FROM users WHERE id = ?;',
       [decoded.id]
@@ -91,14 +91,10 @@ export async function requireAuth(request?: Request): Promise<AuthUser> {
   }
 }
 
-/**
- * Asserts that the authenticated user holds one of the required roles.
- */
 export function assertRole(user: AuthUser, allowedRoles: string[]): void {
   const normalizedAllowed = allowedRoles.map((r) => r.toLowerCase());
   const userRole = user.role.toLowerCase();
 
-  // Admin always has access across all privileged functions
   if (userRole === 'admin') return;
 
   if (!normalizedAllowed.includes(userRole)) {
@@ -109,11 +105,7 @@ export function assertRole(user: AuthUser, allowedRoles: string[]): void {
   }
 }
 
-/**
- * Asserts that the user is authorized for the target store (prevents multi-tenant IDOR).
- */
 export function assertStoreAccess(user: AuthUser, targetStoreId: string): void {
-  // Global admin can manage all tenant stores
   if (user.role === 'admin') return;
 
   if (user.storeId && user.storeId !== targetStoreId) {
@@ -121,10 +113,6 @@ export function assertStoreAccess(user: AuthUser, targetStoreId: string): void {
   }
 }
 
-/**
- * Constant-time verification of internal service-to-service or webhook shared secrets.
- * Fails closed (returns false) if expected secret is not configured or input length mismatches.
- */
 export function verifyInternalSecret(
   providedSecret: string | null | undefined,
   expectedSecret: string | null | undefined
@@ -141,11 +129,7 @@ export function verifyInternalSecret(
   return timingSafeEqual(providedBuffer, expectedBuffer);
 }
 
-/**
- * Strips carriage returns (\r) and newlines (\n) to prevent CRLF injection into headers/logs/SMS.
- */
 export function sanitizeHeaderValue(value: string | null | undefined): string {
   if (!value) return '';
   return String(value).replace(/[\r\n]+/g, ' ').trim();
 }
-

@@ -1,7 +1,8 @@
 import { NextResponse } from 'next/server';
 import { runMigrations } from '@/lib/db/migrations';
-import { queryAll, queryOne, execute, execScript } from '@/lib/db/index';
+import { queryAll, queryOne, execute } from '@/lib/db/index';
 import { requireAuth, assertRole, AuthError } from '@/lib/auth';
+import { createFullDisasterRecoverySnapshot, restoreDisasterRecoverySnapshot } from '@/lib/bcdr/index';
 
 export const dynamic = 'force-dynamic';
 
@@ -14,30 +15,14 @@ export async function GET(request: Request) {
       const user = await requireAuth(request);
       assertRole(user, ['admin']);
 
-      const products = queryAll('SELECT * FROM products;');
-      const farmers = queryAll('SELECT * FROM farmers;');
-      const transactions = queryAll('SELECT * FROM transactions;');
-      const inward_lines = queryAll('SELECT * FROM inward_lines;');
-      const denominations = queryAll('SELECT * FROM denominations;');
-      const audit_logs = queryAll('SELECT * FROM audit_logs;');
-      const schema_migrations = queryAll('SELECT * FROM schema_migrations;');
+      const snapshot = createFullDisasterRecoverySnapshot();
+      execute('INSERT INTO audit_logs (username, action, details) VALUES (?, ?, ?);', [
+        user.username,
+        'BCDR_BACKUP_EXPORTED',
+        `Exported encrypted disaster recovery snapshot (Checksum: ${snapshot.manifest.checksum.substring(0, 16)}...) by ${user.username}.`,
+      ]);
 
-      const backupData = {
-        app: 'AgroFlow Agri-OS',
-        version: '1.2.0',
-        timestamp: new Date().toISOString(),
-        tables: {
-          products,
-          farmers,
-          transactions,
-          inward_lines,
-          denominations,
-          audit_logs,
-          schema_migrations,
-        },
-      };
-
-      return NextResponse.json(backupData);
+      return NextResponse.json(snapshot);
     }
 
     if (action === 'audit_logs') {
@@ -48,7 +33,6 @@ export async function GET(request: Request) {
       return NextResponse.json(logs);
     }
 
-    // Default: Return system health & migration status (admin / manager)
     const user = await requireAuth(request);
     assertRole(user, ['admin', 'manager']);
 
@@ -58,8 +42,8 @@ export async function GET(request: Request) {
 
     return NextResponse.json({
       status: 'healthy',
-      version: versionRow?.value || '1.2.0',
-      database: 'SQLite (agroflow.db)',
+      version: versionRow?.value || '1.4.0',
+      database: process.env.DATABASE_URL ? 'PostgreSQL (Prisma)' : 'SQLite (agroflow.db)',
       migrationStatus: migrationResult,
       appliedMigrations: migrations,
       timestamp: new Date().toISOString(),
@@ -91,47 +75,14 @@ export async function POST(request: Request) {
     }
 
     if (action === 'restore' && backupData) {
-      if (backupData.tables?.products) {
-        execScript('DELETE FROM products;');
-        for (const p of backupData.tables.products) {
-          execute(
-            `INSERT INTO products (id, name, category, categoryType, packageSpec, actives, pcpbReg, supplier, batchNo, expiryDate, daysToExpiry, stockCount, unit, minStock, costPrice, retailPrice, marginPercent, taxExempt, urgent, dosageNote, shelfLocation, kephisTagged)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
-            [
-              p.id,
-              p.name,
-              p.category,
-              p.categoryType,
-              p.packageSpec,
-              p.actives,
-              p.pcpbReg,
-              p.supplier,
-              p.batchNo,
-              p.expiryDate,
-              p.daysToExpiry,
-              p.stockCount,
-              p.unit,
-              p.minStock,
-              p.costPrice,
-              p.retailPrice,
-              p.marginPercent,
-              p.taxExempt,
-              p.urgent,
-              p.dosageNote,
-              p.shelfLocation,
-              p.kephisTagged,
-            ]
-          );
-        }
-      }
-
+      const restoreResult = restoreDisasterRecoverySnapshot(backupData);
       execute('INSERT INTO audit_logs (username, action, details) VALUES (?, ?, ?);', [
         user.username,
-        'DATABASE_RESTORED_FROM_BACKUP',
-        `Restored database snapshot from ${backupData.timestamp || 'backup file'} by ${user.username}.`,
+        'BCDR_DATABASE_RESTORED',
+        `Restored database from snapshot (Manifest Timestamp: ${backupData.manifest?.timestamp}) by ${user.username}.`,
       ]);
 
-      return NextResponse.json({ success: true, message: 'System state restored successfully' });
+      return NextResponse.json({ success: true, message: restoreResult.message });
     }
 
     return NextResponse.json({ error: 'Invalid action' }, { status: 400 });

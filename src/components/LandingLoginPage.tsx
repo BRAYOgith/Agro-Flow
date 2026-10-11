@@ -7,8 +7,8 @@ interface LandingLoginPageProps {
 
 export const LandingLoginPage: React.FC<LandingLoginPageProps> = ({ onLoginSuccess }) => {
   const [activeTab, setActiveTab] = useState<'home' | 'about' | 'system' | 'guide' | 'login'>('home');
-  const [username, setUsername] = useState('john.mwangi');
-  const [password, setPassword] = useState('admin123');
+  const [username, setUsername] = useState('');
+  const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 

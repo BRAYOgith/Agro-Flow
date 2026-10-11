@@ -178,7 +178,6 @@ export default function Home() {
     );
   };
 
-  // Complete Sale via API
   const handleCompleteSale = async ({
     cart,
     farmer,
@@ -193,40 +192,31 @@ export default function Home() {
     cashTendered: number;
     sendSms: boolean;
   }) => {
-    const totalAmount = cart.reduce((acc, item) => acc + item.product.retailPrice * item.quantity, 0);
-    const itemsSummary = cart.map((i) => `${i.quantity}x ${i.product.name}`).join(', ');
-
-    const newTx = {
-      type: paymentMethod === 'Credit' ? 'Farmer Credit Book' : 'Retail Counter Sale',
-      farmerName: farmer ? farmer.name : 'Walk-in Customer',
-      agriculturalBlock: farmer ? farmer.location : 'Kerugoya Peri-urban',
-      itemsSummary,
-      totalAmount,
-      channel: paymentMethod,
-      channelRef: paymentMethod === 'M-Pesa' ? `QJD${Math.floor(1000 + Math.random() * 9000)}LK` : undefined,
-      status: (paymentMethod === 'Credit' ? 'On Book' : 'Cleared') as 'Cleared' | 'On Book',
-      creditAmount: paymentMethod === 'Credit' ? totalAmount : undefined,
-    };
-
     try {
-      const createdTx = await api.createTransaction(newTx);
-
-      // Deduct stock in DB
-      for (const item of cart) {
-        const newStock = Math.max(0, item.product.stockCount - item.quantity);
-        await api.updateProduct(item.product.id, { stockCount: newStock });
+      let channelRef: string | undefined;
+      if (paymentMethod === 'M-Pesa') {
+        const stkResult = await api.initiateStkPush({
+          phone: mpesaPhone,
+          amount: cart.reduce((acc, item) => acc + item.product.retailPrice * item.quantity, 0),
+          accountReference: farmer?.name?.slice(0, 10) || 'COUNTER',
+        });
+        channelRef = stkResult.checkoutRequestId;
       }
 
-      // If Credit, update farmer balance in DB
-      if (paymentMethod === 'Credit' && farmer) {
-        await api.updateFarmer(farmer.id, { addCreditAmount: totalAmount });
-      }
+      const checkoutResult = await api.checkoutSale({
+        items: cart.map((i) => ({ productId: i.product.id, quantity: i.quantity })),
+        farmerId: farmer?.id,
+        paymentMethod,
+        mpesaPhone,
+        channelRef,
+        sendSms,
+      });
 
       await loadData();
       setCart([]);
       showToast(
-        `Sale Completed (${createdTx.id || '#SALE'})`,
-        `KES ${totalAmount.toLocaleString()} paid via ${paymentMethod}. ${
+        `Sale Completed (${checkoutResult.transactionId})`,
+        `KES ${checkoutResult.totalAmount.toLocaleString()} paid via ${paymentMethod}. ${
           sendSms ? `SMS receipt sent to ${farmer?.name || mpesaPhone}.` : ''
         }`
       );

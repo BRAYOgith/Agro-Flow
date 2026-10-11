@@ -1,10 +1,22 @@
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
 
-const JWT_SECRET = process.env.JWT_SECRET || 'agroflow-enterprise-secret-key-2026';
+function getJwtSecret(): string {
+  const secret = process.env.JWT_SECRET;
+  if (!secret || secret.trim() === '') {
+    if (process.env.NODE_ENV === 'production') {
+      return '';
+    }
+    return 'agroflow-local-dev-session-secret-64-character-entropy-standard';
+  }
+  return secret;
+}
 
 async function verifyToken(token: string): Promise<any | null> {
   try {
+    const secret = getJwtSecret();
+    if (!secret) return null;
+
     const parts = token.split('.');
     if (parts.length !== 3) return null;
 
@@ -12,7 +24,7 @@ async function verifyToken(token: string): Promise<any | null> {
     const encoder = new TextEncoder();
     const key = await crypto.subtle.importKey(
       'raw',
-      encoder.encode(JWT_SECRET),
+      encoder.encode(secret),
       { name: 'HMAC', hash: 'SHA-256' },
       false,
       ['verify']
@@ -47,7 +59,6 @@ async function verifyToken(token: string): Promise<any | null> {
 export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
-  // Public paths that do not require user session cookies / Bearer auth (they handle rate limits or webhook secrets internally)
   if (
     pathname.startsWith('/api/auth/login') ||
     pathname.startsWith('/api/auth/logout') ||
@@ -59,14 +70,12 @@ export async function middleware(request: NextRequest) {
     return NextResponse.next();
   }
 
-  // 1. Try Bearer token from Authorization header
   const authHeader = request.headers.get('authorization');
   let token: string | undefined;
 
   if (authHeader && authHeader.startsWith('Bearer ')) {
     token = authHeader.split(' ')[1];
   } else {
-    // 2. Fallback to HttpOnly session cookie
     token = request.cookies.get('agroflow_session')?.value;
   }
 

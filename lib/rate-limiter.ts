@@ -1,9 +1,3 @@
-/**
- * AgroFlow In-Memory Sliding-Window Rate Limiter
- * Protects auth and PIN verification endpoints against brute-force attacks.
- * Ready to drop-in Upstash Redis or AWS ElastiCache for multi-container deployments.
- */
-
 interface RateLimitRecord {
   count: number;
   resetTime: number;
@@ -11,7 +5,6 @@ interface RateLimitRecord {
 
 const rateLimitStore = new Map<string, RateLimitRecord>();
 
-// Periodically clean up expired keys to prevent memory leak
 if (typeof setInterval !== 'undefined') {
   setInterval(() => {
     const now = Date.now();

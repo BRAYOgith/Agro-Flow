@@ -1,6 +1,4 @@
 import { NextResponse } from 'next/server';
-import { runMigrations } from '@/lib/db/migrations';
-import { seedInitialData } from '@/lib/db/seed';
 import { queryAll, execute } from '@/lib/db/index';
 import { requireAuth, assertRole, AuthError } from '@/lib/auth';
 import { ProductItem } from '@/src/types';
@@ -10,8 +8,6 @@ export const dynamic = 'force-dynamic';
 export async function GET(request: Request) {
   try {
     await requireAuth(request);
-    runMigrations();
-    await seedInitialData();
 
     const { searchParams } = new URL(request.url);
     const category = searchParams.get('category');

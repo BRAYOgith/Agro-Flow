@@ -114,6 +114,46 @@ class ApiService {
     return this.handleResponse<ShiftTransaction[]>(res, 'Failed to fetch transactions');
   }
 
+  async checkoutSale(payload: {
+    items: Array<{ productId: string; quantity: number }>;
+    farmerId?: string;
+    paymentMethod: 'Cash' | 'M-Pesa' | 'Credit';
+    mpesaPhone?: string;
+    channelRef?: string;
+    sendSms?: boolean;
+  }) {
+    const headers = await this.ensureHeaders();
+    const res = await fetch('/api/sales/checkout', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(payload),
+    });
+    return this.handleResponse<{
+      success: boolean;
+      transactionId: string;
+      totalAmount: number;
+      paymentMethod: string;
+      channelRef?: string;
+      status: string;
+      itemsSummary: string;
+    }>(res, 'Failed to complete sale checkout');
+  }
+
+  async initiateStkPush(data: { phone: string; amount: number; storeId?: string; accountReference?: string }) {
+    const headers = await this.ensureHeaders();
+    const res = await fetch('/api/payments/mpesa/stk-push', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(data),
+    });
+    return this.handleResponse<{
+      success: boolean;
+      checkoutRequestId: string;
+      customerMessage: string;
+      isSimulated?: boolean;
+    }>(res, 'Failed to initiate M-Pesa STK push');
+  }
+
   async createTransaction(tx: Partial<ShiftTransaction>): Promise<ShiftTransaction> {
     const headers = await this.ensureHeaders();
     const res = await fetch('/api/transactions', {

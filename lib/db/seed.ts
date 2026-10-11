@@ -2,25 +2,27 @@ import { queryOne, execute } from './index';
 import bcrypt from 'bcryptjs';
 
 export async function seedInitialData() {
-  // Only seed default User Accounts if empty (so user can login)
   const userCount = queryOne<{ count: number }>('SELECT COUNT(*) as count FROM users;')?.count || 0;
   if (userCount === 0) {
     const passwordHash = bcrypt.hashSync('admin123', 10);
+    const pinHash4920 = bcrypt.hashSync('4920', 10);
+    const pinHash1234 = bcrypt.hashSync('1234', 10);
+    const pinHash0000 = bcrypt.hashSync('0000', 10);
+
     execute(
-      `INSERT INTO users (id, username, name, role, password_hash, pin) VALUES (?, ?, ?, ?, ?, ?);`,
-      ['usr-01', 'john.mwangi', 'John Mwangi', 'manager', passwordHash, '4920']
+      `INSERT INTO users (id, username, name, role, password_hash, pin, pin_hash, email) VALUES (?, ?, ?, ?, ?, ?, ?, ?);`,
+      ['usr-01', 'john.mwangi', 'John Mwangi', 'manager', passwordHash, '4920', pinHash4920, 'john.mwangi@agroflow.co.ke']
     );
     execute(
-      `INSERT INTO users (id, username, name, role, password_hash, pin) VALUES (?, ?, ?, ?, ?, ?);`,
-      ['usr-02', 'faith.wanjiru', 'Faith Wanjiru', 'cashier', passwordHash, '1234']
+      `INSERT INTO users (id, username, name, role, password_hash, pin, pin_hash, email) VALUES (?, ?, ?, ?, ?, ?, ?, ?);`,
+      ['usr-02', 'faith.wanjiru', 'Faith Wanjiru', 'cashier', passwordHash, '1234', pinHash1234, 'faith.wanjiru@agroflow.co.ke']
     );
     execute(
-      `INSERT INTO users (id, username, name, role, password_hash, pin) VALUES (?, ?, ?, ?, ?, ?);`,
-      ['usr-03', 'agronomy.team', 'Field Agronomist', 'agronomist', passwordHash, '0000']
+      `INSERT INTO users (id, username, name, role, password_hash, pin, pin_hash, email) VALUES (?, ?, ?, ?, ?, ?, ?, ?);`,
+      ['usr-03', 'agronomy.team', 'Field Agronomist', 'agronomist', passwordHash, '0000', pinHash0000, 'agronomy@agroflow.co.ke']
     );
   }
 
-  // Ensure denominations table exists with zero count tallies
   const denCount = queryOne<{ count: number }>('SELECT COUNT(*) as count FROM denominations;')?.count || 0;
   if (denCount === 0) {
     const denominations = [
@@ -38,7 +40,6 @@ export async function seedInitialData() {
     }
   }
 
-  // Seed default store subscription if not exists
   const storeCount = queryOne<{ count: number }>('SELECT COUNT(*) as count FROM store_subscription;')?.count || 0;
   if (storeCount === 0) {
     const configuredRate = Number(process.env.SAAS_DAILY_RATE) || 100;
@@ -62,4 +63,3 @@ export async function seedInitialData() {
     );
   }
 }
-
