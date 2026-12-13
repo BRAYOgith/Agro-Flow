@@ -1,35 +1,31 @@
 import { NextResponse } from 'next/server';
 import { queryAll, execute } from '@/lib/db/index';
-import { requireAuth, assertRole, AuthError } from '@/lib/auth';
+import { requireAuth, assertRole, requireActiveSubscription, AuthError } from '@/lib/auth';
+import { logAudit } from '@/lib/audit';
 import { ProductItem } from '@/src/types';
 
 export const dynamic = 'force-dynamic';
 
 export async function GET(request: Request) {
   try {
-    await requireAuth(request);
+    const user = await requireAuth(request);
 
     const { searchParams } = new URL(request.url);
     const category = searchParams.get('category');
     const search = searchParams.get('search');
 
-    let sql = 'SELECT * FROM products';
-    const params: any[] = [];
-    const conditions: string[] = [];
+    let sql = 'SELECT * FROM products WHERE store_id = ?';
+    const params: any[] = [user.storeId];
 
     if (category && category !== 'All') {
-      conditions.push('(category = ? OR categoryType = ?)');
+      sql += ' AND (category = ? OR categoryType = ?)';
       params.push(category, category);
     }
 
     if (search && search.trim() !== '') {
-      conditions.push('(name LIKE ? OR actives LIKE ? OR pcpbReg LIKE ? OR batchNo LIKE ?)');
+      sql += ' AND (name LIKE ? OR actives LIKE ? OR pcpbReg LIKE ? OR batchNo LIKE ?)';
       const s = `%${search.trim()}%`;
       params.push(s, s, s, s);
-    }
-
-    if (conditions.length > 0) {
-      sql += ' WHERE ' + conditions.join(' AND ');
     }
 
     sql += ' ORDER BY name ASC';
@@ -55,46 +51,56 @@ export async function POST(request: Request) {
   try {
     const user = await requireAuth(request);
     assertRole(user, ['admin', 'manager']);
+    requireActiveSubscription(user);
 
     const p: ProductItem = await request.json();
-    const id = p.id || `prod-${Date.now()}`;
+    if (!p.name || !p.category) {
+      return NextResponse.json({ error: 'Product name and category are required.' }, { status: 400 });
+    }
+
+    const id = p.id || `prod-${user.storeId}-${Date.now()}`;
 
     execute(
-      `INSERT INTO products (id, name, category, categoryType, packageSpec, actives, pcpbReg, supplier, batchNo, expiryDate, daysToExpiry, stockCount, unit, minStock, costPrice, retailPrice, marginPercent, taxExempt, urgent, dosageNote, shelfLocation, kephisTagged)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+      `INSERT INTO products (
+        id, store_id, name, category, categoryType, packageSpec, actives, pcpbReg, supplier,
+        batchNo, expiryDate, daysToExpiry, stockCount, unit, minStock, costPrice, retailPrice,
+        marginPercent, taxExempt, urgent, dosageNote, shelfLocation, kephisTagged
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
       [
         id,
+        user.storeId,
         p.name,
         p.category,
-        p.categoryType,
-        p.packageSpec,
-        p.actives,
-        p.pcpbReg,
-        p.supplier,
-        p.batchNo,
-        p.expiryDate,
-        p.daysToExpiry,
-        p.stockCount,
-        p.unit,
-        p.minStock,
-        p.costPrice,
-        p.retailPrice,
-        p.marginPercent,
+        p.categoryType || p.category,
+        p.packageSpec || '',
+        p.actives || '',
+        p.pcpbReg || '',
+        p.supplier || '',
+        p.batchNo || '',
+        p.expiryDate || '',
+        Number(p.daysToExpiry || 365),
+        Number(p.stockCount || 0),
+        p.unit || 'units',
+        Number(p.minStock || 5),
+        Number(p.costPrice || 0),
+        Number(p.retailPrice || 0),
+        Number(p.marginPercent || 0),
         p.taxExempt ? 1 : 0,
         p.urgent ? 1 : 0,
-        p.dosageNote,
-        p.shelfLocation,
+        p.dosageNote || '',
+        p.shelfLocation || '',
         p.kephisTagged ? 1 : 0,
       ]
     );
 
-    execute('INSERT INTO audit_logs (username, action, details) VALUES (?, ?, ?);', [
+    logAudit(
+      user.storeId,
       user.username,
       'PRODUCT_CREATED',
-      `Added new SKU ${p.name} (${id}) - Retail KES ${p.retailPrice} by ${user.username}.`,
-    ]);
+      `Added new SKU ${p.name} (${id}) - Retail KES ${p.retailPrice} by ${user.username}.`
+    );
 
-    return NextResponse.json({ success: true, id });
+    return NextResponse.json({ success: true, id }, { status: 201 });
   } catch (error: any) {
     if (error instanceof AuthError) {
       return NextResponse.json({ error: error.message }, { status: error.statusCode });

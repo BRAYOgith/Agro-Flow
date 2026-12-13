@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { queryOne } from '@/lib/db/index';
 import { decryptSecret } from '@/lib/crypto';
 import { requireAuth, assertRole, assertStoreAccess, AuthError } from '@/lib/auth';
+import { isPlaceholderSecret } from '@/lib/services/daraja';
 
 export const dynamic = 'force-dynamic';
 
@@ -11,36 +12,32 @@ export async function POST(request: Request) {
     assertRole(user, ['admin', 'manager']);
 
     const body = await request.json();
-    const { storeId = user.storeId || 'store-01', shortcode, consumerKey, consumerSecret, passkey } = body;
+    const { storeId = user.storeId, shortcode, consumerKey, consumerSecret } = body;
 
     assertStoreAccess(user, storeId);
 
     let targetShortcode = shortcode;
     let targetKey = consumerKey;
     let targetSecret = consumerSecret;
-    let targetPasskey = passkey;
 
-    // If not provided in body, read from encrypted store record
-    if (!targetShortcode) {
+    if (!targetShortcode || !targetKey || !targetSecret) {
       const store = queryOne<any>(
-        `SELECT daraja_shortcode, daraja_consumer_key_encrypted, daraja_consumer_secret_encrypted, daraja_passkey_encrypted
+        `SELECT daraja_shortcode, daraja_consumer_key_encrypted, daraja_consumer_secret_encrypted
          FROM store_subscription WHERE store_id = ?;`,
         [storeId]
       );
       if (store) {
-        targetShortcode = store.daraja_shortcode;
-        targetKey = decryptSecret(store.daraja_consumer_key_encrypted);
-        targetSecret = decryptSecret(store.daraja_consumer_secret_encrypted);
-        targetPasskey = decryptSecret(store.daraja_passkey_encrypted);
+        targetShortcode = targetShortcode || store.daraja_shortcode;
+        targetKey = targetKey || decryptSecret(store.daraja_consumer_key_encrypted);
+        targetSecret = targetSecret || decryptSecret(store.daraja_consumer_secret_encrypted);
       }
     }
 
-    if (!targetShortcode || targetShortcode.trim() === '') {
+    if (!targetShortcode || String(targetShortcode).trim() === '') {
       return NextResponse.json({ error: 'Please enter a valid Till Number / Shortcode to test' }, { status: 400 });
     }
 
-    // Format validation
-    const cleanShortcode = targetShortcode.trim();
+    const cleanShortcode = String(targetShortcode).trim();
     if (!/^\d{5,7}$/.test(cleanShortcode)) {
       return NextResponse.json(
         { error: 'Invalid Safaricom Till Number / Shortcode format. Must be 5 to 7 numeric digits.' },
@@ -48,12 +45,12 @@ export async function POST(request: Request) {
       );
     }
 
-    // If live keys provided, perform test handshake
-    if (targetKey && targetSecret) {
+    if (!isPlaceholderSecret(targetKey) && !isPlaceholderSecret(targetSecret)) {
+      const env = process.env.DARAJA_ENVIRONMENT === 'production' ? 'api' : 'sandbox';
       try {
         const authHeader = Buffer.from(`${targetKey.trim()}:${targetSecret.trim()}`).toString('base64');
         const oauthRes = await fetch(
-          'https://sandbox.safaricom.co.ke/oauth/v1/generate?grant_type=client_credentials',
+          `https://${env}.safaricom.co.ke/oauth/v1/generate?grant_type=client_credentials`,
           {
             headers: {
               Authorization: `Basic ${authHeader}`,
@@ -67,20 +64,26 @@ export async function POST(request: Request) {
             return NextResponse.json({
               success: true,
               mode: 'live_handshake',
-              message: `Handshake verified with Safaricom Daraja API. Active Till: ${cleanShortcode}.`,
+              message: `Live OAuth handshake verified with Safaricom Daraja (${env}). Active Shortcode: ${cleanShortcode}.`,
             });
           }
         }
-      } catch (e) {
-        // Fallback to simulated local validation if offline or sandbox unreachable
+        return NextResponse.json(
+          { error: `Safaricom Daraja (${env}) rejected Consumer Key / Secret (HTTP ${oauthRes.status}).` },
+          { status: 400 }
+        );
+      } catch (e: any) {
+        return NextResponse.json(
+          { error: `Could not reach Safaricom Daraja (${env}): ${e.message}` },
+          { status: 502 }
+        );
       }
     }
 
-    // Validated format successfully
     return NextResponse.json({
       success: true,
-      mode: 'validated',
-      message: `Till Number ${cleanShortcode} format verified. Customer POS checkout will route directly to this Till.`,
+      mode: 'manual_ready',
+      message: `Till/Paybill ${cleanShortcode} format verified. Add Daraja Consumer Key, Secret, and Passkey later to enable automated STK Push (Manual Confirmation Code mode is active now).`,
     });
   } catch (error: any) {
     if (error instanceof AuthError) {

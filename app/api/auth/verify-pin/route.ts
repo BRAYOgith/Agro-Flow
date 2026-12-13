@@ -1,12 +1,13 @@
 import { NextResponse } from 'next/server';
-import { queryAll } from '@/lib/db/index';
+import { requireAuth, verifyStoreManagerPin, AuthError } from '@/lib/auth';
 import { checkRateLimit } from '@/lib/rate-limiter';
-import bcrypt from 'bcryptjs';
 
 export async function POST(request: Request) {
   try {
+    const user = await requireAuth(request);
+
     const clientIp = request.headers.get('x-forwarded-for')?.split(',')[0].trim() || '127.0.0.1';
-    const rateCheck = checkRateLimit(`pin:${clientIp}`, 5, 300);
+    const rateCheck = checkRateLimit(`pin:${user.storeId}:${clientIp}`, 5, 300);
 
     if (!rateCheck.allowed) {
       return NextResponse.json(
@@ -29,27 +30,16 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'PIN is required' }, { status: 400 });
     }
 
-    const managers = queryAll<{ id: string; name: string; role: string; pin: string; pin_hash?: string }>(
-      `SELECT id, name, role, pin, pin_hash FROM users WHERE role = 'manager' OR role = 'admin';`
-    );
-
-    for (const m of managers) {
-      const hashToTest = m.pin_hash || m.pin;
-      let matches = false;
-
-      if (hashToTest.startsWith('$2a$') || hashToTest.startsWith('$2b$')) {
-        matches = await bcrypt.compare(pin, hashToTest);
-      } else {
-        matches = pin === hashToTest;
-      }
-
-      if (matches) {
-        return NextResponse.json({ valid: true, managerName: m.name });
-      }
+    const manager = await verifyStoreManagerPin(user.storeId, pin);
+    if (manager) {
+      return NextResponse.json({ valid: true, managerName: manager.name });
     }
 
     return NextResponse.json({ valid: false, error: 'Invalid Manager Authorization PIN' }, { status: 401 });
   } catch (error: any) {
+    if (error instanceof AuthError) {
+      return NextResponse.json({ error: error.message }, { status: error.statusCode });
+    }
     return NextResponse.json({ error: error.message || 'Server error' }, { status: 500 });
   }
 }

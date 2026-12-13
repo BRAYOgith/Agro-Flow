@@ -343,7 +343,7 @@ export const PlatformUpdateModal: React.FC<PlatformUpdateModalProps> = ({ isOpen
                           </span>
                         </div>
                         <div className="text-[10px] text-gray-400 mt-0.5 font-mono">
-                          Registered: {u.created_at} • Authorization PIN: {u.pin}
+                          Registered: {u.created_at} • PIN Protected (bcrypt)
                         </div>
                       </div>
 

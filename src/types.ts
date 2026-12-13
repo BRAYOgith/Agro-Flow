@@ -8,11 +8,21 @@ export type ScreenType =
   | 'shift-register-daily-close'
   | 'reports-analytics';
 
+export interface AuthUserProfile {
+  id: string;
+  storeId: string;
+  storeName: string;
+  username: string;
+  name: string;
+  role: string;
+}
+
 export interface ProductItem {
   id: string;
+  store_id?: string;
   name: string;
   category: string;
-  categoryType: 'Fungicides' | 'Fertilizers' | 'Insecticides' | 'Hybrid Seeds' | 'Veterinary' | 'Foliar';
+  categoryType: 'Fungicides' | 'Fertilizers' | 'Insecticides' | 'Hybrid Seeds' | 'Veterinary' | 'Foliar' | 'Hardware';
   packageSpec: string;
   actives: string;
   pcpbReg: string;
@@ -40,6 +50,7 @@ export interface CartItem {
 
 export interface FarmerRecord {
   id: string;
+  store_id?: string;
   nationalId: string;
   name: string;
   phone: string;
@@ -62,6 +73,7 @@ export interface FarmerRecord {
 
 export interface ShiftTransaction {
   id: string;
+  store_id?: string;
   time: string;
   type: string;
   farmerName: string;
@@ -70,8 +82,9 @@ export interface ShiftTransaction {
   totalAmount: number;
   channel: 'M-Pesa' | 'Cash' | 'Credit';
   channelRef?: string;
-  status: 'Cleared' | 'On Book';
+  status: 'Cleared' | 'On Book' | 'Pending M-Pesa' | 'M-Pesa Failed';
   creditAmount?: number;
+  created_at?: string;
 }
 
 export interface DenominationTally {
@@ -79,6 +92,20 @@ export interface DenominationTally {
   unitValue: number;
   count: number;
   subtotal: number;
+}
+
+export interface ShiftSummary {
+  denominations: DenominationTally[];
+  openingFloat: number;
+  totalCashSales: number;
+  mpesaSales: number;
+  creditSales: number;
+  txCount: number;
+  sinceTimestamp: string;
+  expectedCash: number;
+  physicalCash: number;
+  variance: number;
+  recentShifts?: any[];
 }
 
 export interface InwardLineItem {
@@ -93,6 +120,25 @@ export interface InwardLineItem {
   condition: string;
   unitCost: number;
   extended: number;
-  status: 'Verified' | 'Shortfall Flag';
+  status: 'Verified' | 'Shortfall Flag' | 'Received';
   isFlagged?: boolean;
+}
+
+export interface CompletedReceipt {
+  transactionId: string;
+  storeName: string;
+  cashierName: string;
+  time: string;
+  farmerName: string;
+  totalAmount: number;
+  paymentMethod: string;
+  channelRef?: string | null;
+  status: string;
+  itemsSummary: string;
+  receiptItems: Array<{ name: string; quantity: number; unitPrice: number; lineTotal: number }>;
+  smsResult?: {
+    mode: string;
+    status: string;
+    whatsappUrl?: string;
+  } | null;
 }

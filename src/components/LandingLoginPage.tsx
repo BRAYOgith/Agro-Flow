@@ -7,8 +7,15 @@ interface LandingLoginPageProps {
 
 export const LandingLoginPage: React.FC<LandingLoginPageProps> = ({ onLoginSuccess }) => {
   const [activeTab, setActiveTab] = useState<'home' | 'about' | 'system' | 'guide' | 'login'>('home');
+  const [authMode, setAuthMode] = useState<'login' | 'signup'>('login');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
+  const [storeName, setStoreName] = useState('');
+  const [county, setCounty] = useState('Kirinyaga');
+  const [ownerName, setOwnerName] = useState('');
+  const [ownerPhone, setOwnerPhone] = useState('');
+  const [managerPin, setManagerPin] = useState('');
+  const [loadStarterCatalog, setLoadStarterCatalog] = useState(true);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -307,10 +314,27 @@ export const LandingLoginPage: React.FC<LandingLoginPageProps> = ({ onLoginSucce
     }
   };
 
-  const setPreset = (user: string, pass: string) => {
-    setUsername(user);
-    setPassword(pass);
+  const handleSignupSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setLoading(true);
     setError(null);
+    try {
+      const data = await api.signupStore({
+        storeName,
+        county,
+        ownerName,
+        ownerPhone,
+        username,
+        password,
+        managerPin,
+        loadStarterCatalog,
+      });
+      onLoginSuccess(data.user);
+    } catch (err: any) {
+      setError(err.message || 'Store registration failed.');
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
@@ -1805,13 +1829,40 @@ export const LandingLoginPage: React.FC<LandingLoginPageProps> = ({ onLoginSucce
 
         {activeTab === 'login' && (
           <div className="max-w-md mx-auto my-12 px-4 animate-fade-in">
-            <div className="bg-white rounded-2xl p-6 md:p-8 border border-[#dae2fd] shadow-xl space-y-6">
+            <div className="bg-white rounded-2xl p-6 md:p-8 border border-[#dae2fd] shadow-xl space-y-5">
             <div className="space-y-2 text-center">
               <div className="w-12 h-12 bg-[#003b1b] text-[#11bf36] border border-[#11bf36]/30 rounded-xl mx-auto flex items-center justify-center font-bold text-2xl shadow-md">
-                <span className="material-symbols-outlined">lock</span>
+                <span className="material-symbols-outlined">{authMode === 'login' ? 'lock' : 'storefront'}</span>
               </div>
-              <h2 className="font-playfair font-bold text-2xl text-[#131b2e] tracking-tight">Personnel Sign In</h2>
-              <p className="text-xs text-gray-500">Enter your credentials to access the AgroFlow terminal.</p>
+              <h2 className="font-playfair font-bold text-2xl text-[#131b2e] tracking-tight">
+                {authMode === 'login' ? 'Personnel Sign In' : 'Register Your Agrovet'}
+              </h2>
+              <p className="text-xs text-gray-500">
+                {authMode === 'login'
+                  ? 'Sign in with your store staff or Platform Owner credentials.'
+                  : 'Create an isolated multi-tenant store workspace with a 14-day free trial.'}
+              </p>
+            </div>
+
+            <div className="grid grid-cols-2 gap-1.5 bg-gray-100 p-1 rounded-xl text-xs font-bold">
+              <button
+                type="button"
+                onClick={() => { setAuthMode('login'); setError(null); }}
+                className={`py-2 rounded-lg transition-all cursor-pointer ${
+                  authMode === 'login' ? 'bg-white text-[#003b1b] shadow-xs' : 'text-gray-500'
+                }`}
+              >
+                Sign In
+              </button>
+              <button
+                type="button"
+                onClick={() => { setAuthMode('signup'); setError(null); }}
+                className={`py-2 rounded-lg transition-all cursor-pointer ${
+                  authMode === 'signup' ? 'bg-white text-[#003b1b] shadow-xs' : 'text-gray-500'
+                }`}
+              >
+                New Store (14d Free)
+              </button>
             </div>
 
             {error && (
@@ -1821,77 +1872,165 @@ export const LandingLoginPage: React.FC<LandingLoginPageProps> = ({ onLoginSucce
               </div>
             )}
 
-            <form onSubmit={handleSubmit} className="space-y-4 text-xs">
-              <div>
-                <label className="font-bold text-gray-700 block mb-1.5">Username / Personnel ID</label>
-                <div className="relative">
-                  <span className="material-symbols-outlined absolute left-3 top-2.5 text-gray-400 text-base">person</span>
-                  <input
-                    type="text"
-                    value={username}
-                    onChange={(e) => setUsername(e.target.value)}
-                    required
-                    placeholder="e.g. john.mwangi"
-                    className="w-full pl-9 pr-3 py-2.5 text-xs bg-gray-50 border border-gray-300 rounded-xl focus:ring-2 focus:ring-[#11bf36] focus:border-[#11bf36] focus:bg-white transition-all font-medium"
-                  />
+            {authMode === 'login' ? (
+              <form onSubmit={handleSubmit} className="space-y-4 text-xs">
+                <div>
+                  <label className="font-bold text-gray-700 block mb-1.5">Username / Personnel ID</label>
+                  <div className="relative">
+                    <span className="material-symbols-outlined absolute left-3 top-2.5 text-gray-400 text-base">person</span>
+                    <input
+                      type="text"
+                      value={username}
+                      onChange={(e) => setUsername(e.target.value)}
+                      required
+                      placeholder="e.g. john.mwangi"
+                      className="w-full pl-9 pr-3 py-2.5 text-xs bg-gray-50 border border-gray-300 rounded-xl focus:ring-2 focus:ring-[#11bf36] focus:border-[#11bf36] focus:bg-white transition-all font-medium"
+                    />
+                  </div>
                 </div>
-              </div>
 
-              <div>
-                <label className="font-bold text-gray-700 block mb-1.5">Password</label>
-                <div className="relative">
-                  <span className="material-symbols-outlined absolute left-3 top-2.5 text-gray-400 text-base">key</span>
+                <div>
+                  <label className="font-bold text-gray-700 block mb-1.5">Password</label>
+                  <div className="relative">
+                    <span className="material-symbols-outlined absolute left-3 top-2.5 text-gray-400 text-base">key</span>
+                    <input
+                      type="password"
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      required
+                      placeholder="••••••••"
+                      className="w-full pl-9 pr-3 py-2.5 text-xs bg-gray-50 border border-gray-300 rounded-xl focus:ring-2 focus:ring-[#11bf36] focus:border-[#11bf36] focus:bg-white transition-all font-medium"
+                    />
+                  </div>
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={loading}
+                  className="w-full py-3.5 bg-[#11bf36] hover:bg-[#0ea82f] text-white font-bold text-xs rounded-xl shadow-lg transition-all cursor-pointer disabled:opacity-50 flex items-center justify-center gap-2 mt-2"
+                >
+                  {loading ? (
+                    <>
+                      <span className="w-4 h-4 rounded-full border-2 border-white border-t-transparent animate-spin"></span>
+                      <span>Authenticating...</span>
+                    </>
+                  ) : (
+                    <>
+                      <span className="material-symbols-outlined text-base">login</span>
+                      <span>Sign In to Terminal</span>
+                    </>
+                  )}
+                </button>
+              </form>
+            ) : (
+              <form onSubmit={handleSignupSubmit} className="space-y-3 text-xs">
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="font-bold text-gray-700 block mb-1">Agrovet Name *</label>
+                    <input
+                      type="text"
+                      required
+                      value={storeName}
+                      onChange={(e) => setStoreName(e.target.value)}
+                      placeholder="e.g. Mwea Agro Hub"
+                      className="w-full px-3 py-2 bg-gray-50 border border-gray-300 rounded-xl"
+                    />
+                  </div>
+                  <div>
+                    <label className="font-bold text-gray-700 block mb-1">County *</label>
+                    <input
+                      type="text"
+                      required
+                      value={county}
+                      onChange={(e) => setCounty(e.target.value)}
+                      placeholder="e.g. Kirinyaga"
+                      className="w-full px-3 py-2 bg-gray-50 border border-gray-300 rounded-xl"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="font-bold text-gray-700 block mb-1">Owner Name *</label>
+                    <input
+                      type="text"
+                      required
+                      value={ownerName}
+                      onChange={(e) => setOwnerName(e.target.value)}
+                      placeholder="Full Name"
+                      className="w-full px-3 py-2 bg-gray-50 border border-gray-300 rounded-xl"
+                    />
+                  </div>
+                  <div>
+                    <label className="font-bold text-gray-700 block mb-1">M-Pesa Phone *</label>
+                    <input
+                      type="tel"
+                      required
+                      value={ownerPhone}
+                      onChange={(e) => setOwnerPhone(e.target.value)}
+                      placeholder="0712345678"
+                      className="w-full px-3 py-2 bg-gray-50 border border-gray-300 rounded-xl font-mono"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="font-bold text-gray-700 block mb-1">Username *</label>
+                    <input
+                      type="text"
+                      required
+                      value={username}
+                      onChange={(e) => setUsername(e.target.value)}
+                      placeholder="e.g. peter.kamau"
+                      className="w-full px-3 py-2 bg-gray-50 border border-gray-300 rounded-xl font-mono"
+                    />
+                  </div>
+                  <div>
+                    <label className="font-bold text-gray-700 block mb-1">4-Digit Manager PIN *</label>
+                    <input
+                      type="password"
+                      required
+                      maxLength={4}
+                      value={managerPin}
+                      onChange={(e) => setManagerPin(e.target.value.replace(/\D/g, '').slice(0, 4))}
+                      placeholder="4 digits"
+                      className="w-full px-3 py-2 bg-gray-50 border border-gray-300 rounded-xl font-mono"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="font-bold text-gray-700 block mb-1">Password (min 6 chars) *</label>
                   <input
                     type="password"
+                    required
+                    minLength={6}
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
-                    required
-                    placeholder="••••••••"
-                    className="w-full pl-9 pr-3 py-2.5 text-xs bg-gray-50 border border-gray-300 rounded-xl focus:ring-2 focus:ring-[#11bf36] focus:border-[#11bf36] focus:bg-white transition-all font-medium"
+                    placeholder="Create strong password"
+                    className="w-full px-3 py-2 bg-gray-50 border border-gray-300 rounded-xl"
                   />
                 </div>
-              </div>
 
-              <div className="pt-2">
-                <div className="text-[10px] text-gray-500 uppercase font-bold tracking-wider mb-2">Quick Sign-in Credentials:</div>
-                <div className="grid grid-cols-2 gap-2 font-mono text-[10px]">
-                  <button
-                    type="button"
-                    onClick={() => setPreset('john.mwangi', 'admin123')}
-                    className="p-2 bg-[#eaf8ed] text-[#003b1b] rounded-lg border border-[#11bf36]/40 hover:bg-[#d2f5db] font-bold transition-all text-center cursor-pointer transform hover:-translate-y-0.5 active:translate-y-0"
-                  >
-                    <div className="font-playfair font-bold text-xs text-[#003b1b]">Manager</div>
-                    <div className="text-[9px] text-[#11bf36] font-semibold font-mono">john.mwangi</div>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setPreset('faith.wanjiru', 'admin123')}
-                    className="p-2 bg-blue-50 text-blue-900 rounded-lg border border-blue-200 hover:bg-blue-100 font-bold transition-all text-center cursor-pointer transform hover:-translate-y-0.5 active:translate-y-0"
-                  >
-                    <div className="font-playfair font-bold text-xs">Cashier</div>
-                    <div className="text-[9px] text-blue-700 font-normal font-mono">faith.wanjiru</div>
-                  </button>
-                </div>
-              </div>
+                <label className="flex items-center gap-2 text-[11px] text-gray-700 bg-emerald-50 p-2.5 rounded-xl border border-emerald-200 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={loadStarterCatalog}
+                    onChange={(e) => setLoadStarterCatalog(e.target.checked)}
+                  />
+                  <span>Pre-load Kenyan Agrovet Starter Catalog (Ridomil, DAP, CAN, H614D, Vet)</span>
+                </label>
 
-              <button
-                type="submit"
-                disabled={loading}
-                className="w-full py-3.5 bg-[#11bf36] hover:bg-[#0ea82f] text-white font-bold text-xs rounded-xl shadow-lg transition-all cursor-pointer disabled:opacity-50 flex items-center justify-center gap-2 mt-2 transform hover:-translate-y-0.5 active:translate-y-0"
-              >
-                {loading ? (
-                  <>
-                    <span className="w-4 h-4 rounded-full border-2 border-white border-t-transparent animate-spin"></span>
-                    <span>Authenticating...</span>
-                  </>
-                ) : (
-                  <>
-                    <span className="material-symbols-outlined text-base">login</span>
-                    <span>Sign In to Terminal</span>
-                  </>
-                )}
-              </button>
-            </form>
+                <button
+                  type="submit"
+                  disabled={loading}
+                  className="w-full py-3.5 bg-[#003b1b] hover:bg-[#14532d] text-[#b1f2be] font-bold text-xs rounded-xl shadow-lg transition-all cursor-pointer disabled:opacity-50"
+                >
+                  {loading ? 'Provisioning Store...' : 'Launch Store & Start 14-Day Free Trial'}
+                </button>
+              </form>
+            )}
             </div>
           </div>
         )}

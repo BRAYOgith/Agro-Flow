@@ -1,117 +1,150 @@
-import { ProductItem, FarmerRecord, ShiftTransaction, DenominationTally, InwardLineItem } from '../types';
+import {
+  ProductItem,
+  FarmerRecord,
+  ShiftTransaction,
+  DenominationTally,
+  ShiftSummary,
+  InwardLineItem,
+  AuthUserProfile,
+  CompletedReceipt,
+} from '../types';
 
 class ApiService {
-  private getToken(): string | null {
-    if (typeof window !== 'undefined') {
-      return localStorage.getItem('agroflow_token');
-    }
-    return null;
-  }
-
-  private async ensureHeaders(): Promise<HeadersInit> {
-    const token = this.getToken();
+  private baseHeaders(): HeadersInit {
     return {
       'Content-Type': 'application/json',
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
     };
   }
 
-  private async handleResponse<T>(res: Response, defaultErrorMsg: string): Promise<T> {
+  private async request<T>(url: string, init: RequestInit = {}, defaultErrorMsg = 'Request failed'): Promise<T> {
+    const res = await fetch(url, {
+      ...init,
+      credentials: 'same-origin',
+      headers: {
+        ...this.baseHeaders(),
+        ...(init.headers || {}),
+      },
+    });
+
     if (!res.ok) {
       let msg = defaultErrorMsg;
       try {
         const data = await res.json();
         if (data.error) msg = data.error;
-      } catch (e) {}
+      } catch {}
       throw new Error(msg);
     }
+
     return res.json() as Promise<T>;
   }
 
+  // --- Auth & Store Onboarding ---
+  async getSession() {
+    return this.request<{ user: AuthUserProfile }>('/api/auth/me', { method: 'GET' }, 'Not authenticated');
+  }
+
   async login(username: string, password: string) {
-    const res = await fetch('/api/auth/login', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ username, password }),
-    });
-    return this.handleResponse<{ token: string; user: any }>(res, 'Login failed');
+    return this.request<{ user: AuthUserProfile }>(
+      '/api/auth/login',
+      { method: 'POST', body: JSON.stringify({ username, password }) },
+      'Login failed'
+    );
+  }
+
+  async signupStore(payload: {
+    storeName: string;
+    county: string;
+    ownerName: string;
+    ownerPhone: string;
+    username: string;
+    email?: string;
+    password: string;
+    managerPin: string;
+    loadStarterCatalog?: boolean;
+  }) {
+    return this.request<{ success: boolean; seededProducts: number; user: AuthUserProfile }>(
+      '/api/auth/signup',
+      { method: 'POST', body: JSON.stringify(payload) },
+      'Store registration failed'
+    );
+  }
+
+  async logout() {
+    return this.request<{ success: boolean }>('/api/auth/logout', { method: 'POST' }, 'Logout failed');
   }
 
   async verifyPin(pin: string) {
-    const headers = await this.ensureHeaders();
-    const res = await fetch('/api/auth/verify-pin', {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({ pin }),
-    });
-    return this.handleResponse<{ valid: boolean; managerName?: string }>(res, 'Invalid PIN');
+    return this.request<{ valid: boolean; managerName?: string }>(
+      '/api/auth/verify-pin',
+      { method: 'POST', body: JSON.stringify({ pin }) },
+      'Invalid PIN'
+    );
   }
 
+  // --- Inventory ---
   async getProducts(category?: string, search?: string): Promise<ProductItem[]> {
     const params = new URLSearchParams();
     if (category) params.append('category', category);
     if (search) params.append('search', search);
-
-    const headers = await this.ensureHeaders();
-    const res = await fetch(`/api/products?${params.toString()}`, { headers });
-    return this.handleResponse<ProductItem[]>(res, 'Failed to fetch products');
+    return this.request<ProductItem[]>(`/api/products?${params.toString()}`, {}, 'Failed to fetch products');
   }
 
   async updateProduct(id: string, updates: { stockCount?: number; retailPrice?: number }) {
-    const headers = await this.ensureHeaders();
-    const res = await fetch(`/api/products/${id}`, {
-      method: 'PUT',
-      headers,
-      body: JSON.stringify(updates),
-    });
-    return this.handleResponse<ProductItem>(res, 'Failed to update product');
+    return this.request<ProductItem>(
+      `/api/products/${id}`,
+      { method: 'PUT', body: JSON.stringify(updates) },
+      'Failed to update product'
+    );
   }
 
   async createProduct(product: Partial<ProductItem>): Promise<{ success: boolean; id: string }> {
-    const headers = await this.ensureHeaders();
-    const res = await fetch('/api/products', {
-      method: 'POST',
-      headers,
-      body: JSON.stringify(product),
-    });
-    return this.handleResponse<{ success: boolean; id: string }>(res, 'Failed to create product');
+    return this.request<{ success: boolean; id: string }>(
+      '/api/products',
+      { method: 'POST', body: JSON.stringify(product) },
+      'Failed to create product'
+    );
   }
 
+  // --- Farmers & Reminders ---
   async getFarmers(status?: string, coop?: string, search?: string): Promise<FarmerRecord[]> {
     const params = new URLSearchParams();
     if (status) params.append('status', status);
     if (coop) params.append('coop', coop);
     if (search) params.append('search', search);
-
-    const headers = await this.ensureHeaders();
-    const res = await fetch(`/api/farmers?${params.toString()}`, { headers });
-    return this.handleResponse<FarmerRecord[]>(res, 'Failed to fetch farmers');
+    return this.request<FarmerRecord[]>(`/api/farmers?${params.toString()}`, {}, 'Failed to fetch farmers');
   }
 
   async createFarmer(farmer: Partial<FarmerRecord>): Promise<{ success: boolean; id: string }> {
-    const headers = await this.ensureHeaders();
-    const res = await fetch('/api/farmers', {
-      method: 'POST',
-      headers,
-      body: JSON.stringify(farmer),
-    });
-    return this.handleResponse<{ success: boolean; id: string }>(res, 'Failed to register farmer');
+    return this.request<{ success: boolean; id: string }>(
+      '/api/farmers',
+      { method: 'POST', body: JSON.stringify(farmer) },
+      'Failed to register farmer'
+    );
   }
 
   async updateFarmer(id: string, updates: { repaymentAmount?: number; addCreditAmount?: number; creditLimit?: number }) {
-    const headers = await this.ensureHeaders();
-    const res = await fetch(`/api/farmers/${id}`, {
-      method: 'PUT',
-      headers,
-      body: JSON.stringify(updates),
-    });
-    return this.handleResponse<FarmerRecord>(res, 'Failed to update farmer record');
+    return this.request<FarmerRecord & { smsResult?: any }>(
+      `/api/farmers/${id}`,
+      { method: 'PUT', body: JSON.stringify(updates) },
+      'Failed to update farmer record'
+    );
   }
 
+  async sendFarmerReminder(farmerId: string) {
+    return this.request<{
+      success: boolean;
+      mode: 'live_sms' | 'queued_no_keys' | 'failed';
+      outboxId: string;
+      recipient: string;
+      status: string;
+      whatsappUrl: string;
+      error?: string;
+    }>(`/api/farmers/${farmerId}/remind`, { method: 'POST' }, 'Failed to trigger reminder');
+  }
+
+  // --- POS & Transactions ---
   async getTransactions(): Promise<ShiftTransaction[]> {
-    const headers = await this.ensureHeaders();
-    const res = await fetch('/api/transactions', { headers });
-    return this.handleResponse<ShiftTransaction[]>(res, 'Failed to fetch transactions');
+    return this.request<ShiftTransaction[]>('/api/transactions', {}, 'Failed to fetch transactions');
   }
 
   async checkoutSale(payload: {
@@ -119,223 +152,184 @@ class ApiService {
     farmerId?: string;
     paymentMethod: 'Cash' | 'M-Pesa' | 'Credit';
     mpesaPhone?: string;
+    mpesaMode?: 'manual_code' | 'stk_pending';
     channelRef?: string;
+    cashTendered?: number;
     sendSms?: boolean;
   }) {
-    const headers = await this.ensureHeaders();
-    const res = await fetch('/api/sales/checkout', {
-      method: 'POST',
-      headers,
-      body: JSON.stringify(payload),
-    });
-    return this.handleResponse<{
-      success: boolean;
-      transactionId: string;
-      totalAmount: number;
-      paymentMethod: string;
-      channelRef?: string;
-      status: string;
-      itemsSummary: string;
-    }>(res, 'Failed to complete sale checkout');
+    return this.request<{ success: boolean } & CompletedReceipt>(
+      '/api/sales/checkout',
+      { method: 'POST', body: JSON.stringify(payload) },
+      'Failed to complete sale checkout'
+    );
   }
 
   async initiateStkPush(data: { phone: string; amount: number; storeId?: string; accountReference?: string }) {
-    const headers = await this.ensureHeaders();
-    const res = await fetch('/api/payments/mpesa/stk-push', {
-      method: 'POST',
-      headers,
-      body: JSON.stringify(data),
-    });
-    return this.handleResponse<{
+    return this.request<{
       success: boolean;
-      checkoutRequestId: string;
-      customerMessage: string;
-      isSimulated?: boolean;
-    }>(res, 'Failed to initiate M-Pesa STK push');
+      mode?: 'live' | 'not_configured' | 'error';
+      checkoutRequestId?: string;
+      customerMessage?: string;
+      error?: string;
+    }>(
+      '/api/payments/mpesa/stk-push',
+      { method: 'POST', body: JSON.stringify(data) },
+      'Failed to initiate M-Pesa STK push'
+    );
   }
 
   async createTransaction(tx: Partial<ShiftTransaction>): Promise<ShiftTransaction> {
-    const headers = await this.ensureHeaders();
-    const res = await fetch('/api/transactions', {
-      method: 'POST',
-      headers,
-      body: JSON.stringify(tx),
-    });
-    return this.handleResponse<ShiftTransaction>(res, 'Failed to create transaction');
+    return this.request<ShiftTransaction>(
+      '/api/transactions',
+      { method: 'POST', body: JSON.stringify(tx) },
+      'Failed to create transaction'
+    );
+  }
+
+  // --- Shift Close & Reconciliation ---
+  async getShiftSummary(openingFloat?: number): Promise<ShiftSummary> {
+    const qs = openingFloat !== undefined ? `?openingFloat=${openingFloat}` : '';
+    return this.request<ShiftSummary>(`/api/shift${qs}`, {}, 'Failed to fetch shift summary');
   }
 
   async getDenominations(): Promise<DenominationTally[]> {
-    const headers = await this.ensureHeaders();
-    const res = await fetch('/api/shift', { headers });
-    return this.handleResponse<DenominationTally[]>(res, 'Failed to fetch shift denominations');
+    const summary = await this.getShiftSummary();
+    return Array.isArray(summary.denominations) ? summary.denominations : [];
   }
 
   async updateDenomination(denomination: string, count: number): Promise<DenominationTally[]> {
-    const headers = await this.ensureHeaders();
-    const res = await fetch('/api/shift', {
-      method: 'PUT',
-      headers,
-      body: JSON.stringify({ denomination, count }),
-    });
-    return this.handleResponse<DenominationTally[]>(res, 'Failed to update denomination count');
+    return this.request<DenominationTally[]>(
+      '/api/shift',
+      { method: 'PUT', body: JSON.stringify({ denomination, count }) },
+      'Failed to update denomination count'
+    );
   }
 
-  async lockShift(pin: string, cashierName: string) {
-    const headers = await this.ensureHeaders();
-    const res = await fetch('/api/shift', {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({ pin, cashierName }),
-    });
-    return this.handleResponse<{ success: boolean; message: string }>(res, 'Failed to lock shift');
+  async lockShift(pin: string, openingFloat: number = 5000) {
+    return this.request<any>(
+      '/api/shift',
+      { method: 'POST', body: JSON.stringify({ pin, openingFloat }) },
+      'Failed to lock shift'
+    );
   }
 
+  // --- Suppliers / GRN ---
   async getInwardLines(): Promise<InwardLineItem[]> {
-    const headers = await this.ensureHeaders();
-    const res = await fetch('/api/suppliers', { headers });
-    return this.handleResponse<InwardLineItem[]>(res, 'Failed to fetch inward lines');
+    return this.request<InwardLineItem[]>('/api/suppliers', {}, 'Failed to fetch inward lines');
   }
 
   async commitGrn() {
-    const headers = await this.ensureHeaders();
-    const res = await fetch('/api/suppliers', {
-      method: 'POST',
-      headers,
-    });
-    return this.handleResponse<{ success: boolean; message: string }>(res, 'Failed to commit GRN to inventory');
+    return this.request<{ success: boolean; message: string }>(
+      '/api/suppliers',
+      { method: 'POST' },
+      'Failed to commit GRN to inventory'
+    );
   }
 
+  // --- System & Staff ---
   async getSystemStatus() {
-    const headers = await this.ensureHeaders();
-    const res = await fetch('/api/system', { headers });
-    return this.handleResponse<any>(res, 'Failed to fetch system status');
+    return this.request<any>('/api/system', {}, 'Failed to fetch system status');
   }
 
   async runMigrations() {
-    const headers = await this.ensureHeaders();
-    const res = await fetch('/api/system', {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({ action: 'run_migrations' }),
-    });
-    return this.handleResponse<any>(res, 'Failed to run migrations');
+    return this.request<any>(
+      '/api/system',
+      { method: 'POST', body: JSON.stringify({ action: 'run_migrations' }) },
+      'Failed to run migrations'
+    );
   }
 
   async getBackup() {
-    const headers = await this.ensureHeaders();
-    const res = await fetch('/api/system?action=backup', { headers });
-    return this.handleResponse<any>(res, 'Failed to export backup');
+    return this.request<any>('/api/system?action=backup', {}, 'Failed to export backup');
   }
 
   async restoreBackup(backupData: any) {
-    const headers = await this.ensureHeaders();
-    const res = await fetch('/api/system', {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({ action: 'restore', backupData }),
-    });
-    return this.handleResponse<any>(res, 'Failed to restore backup');
+    return this.request<any>(
+      '/api/system',
+      { method: 'POST', body: JSON.stringify({ action: 'restore', backupData }) },
+      'Failed to restore backup'
+    );
   }
 
   async getAuditLogs() {
-    const headers = await this.ensureHeaders();
-    const res = await fetch('/api/system?action=audit_logs', { headers });
-    return this.handleResponse<any[]>(res, 'Failed to fetch audit logs');
+    return this.request<any[]>('/api/system?action=audit_logs', {}, 'Failed to fetch audit logs');
   }
 
   async getUsers() {
-    const headers = await this.ensureHeaders();
-    const res = await fetch('/api/users', { headers });
-    return this.handleResponse<any[]>(res, 'Failed to fetch users');
+    return this.request<any[]>('/api/users', {}, 'Failed to fetch users');
   }
 
-  async createUser(userData: { username: string; name: string; role: string; password: string; pin?: string }) {
-    const headers = await this.ensureHeaders();
-    const res = await fetch('/api/users', {
-      method: 'POST',
-      headers,
-      body: JSON.stringify(userData),
-    });
-    return this.handleResponse<any>(res, 'Failed to create user');
+  async createUser(userData: { username: string; name: string; role: string; password: string; pin?: string; email?: string }) {
+    return this.request<any>(
+      '/api/users',
+      { method: 'POST', body: JSON.stringify(userData) },
+      'Failed to create user'
+    );
   }
 
   async deleteUser(id: string) {
-    const headers = await this.ensureHeaders();
-    const res = await fetch(`/api/users?id=${id}`, {
-      method: 'DELETE',
-      headers,
-    });
-    return this.handleResponse<any>(res, 'Failed to delete user');
+    return this.request<any>(`/api/users?id=${encodeURIComponent(id)}`, { method: 'DELETE' }, 'Failed to delete user');
   }
 
-  // --- SaaS Subscription & Micro-Billing (Dynamic Rate) ---
-  async getSubscription(storeId = 'store-01') {
-    const headers = await this.ensureHeaders();
-    const res = await fetch(`/api/saas/subscription?storeId=${storeId}`, { headers });
-    return this.handleResponse<{
-      storeId: string;
-      storeName: string;
-      ownerPhone: string;
-      dailyRate: number;
-      walletBalance: number;
-      licensedUntil: string;
-      daysRemaining: number;
-      subscriptionStatus: 'active' | 'grace_period' | 'locked';
-      darajaConfigured: boolean;
-      darajaShortcode: string;
-      darajaType: string;
-      packages: {
-        oneDay: { days: number; amount: number; label: string };
-        oneWeek: { days: number; amount: number; label: string };
-        oneMonth: { days: number; amount: number; label: string; savingsPercent?: number };
-      };
-    }>(res, 'Failed to fetch subscription status');
+  // --- SaaS Subscription & Manual Claim ---
+  async getSubscription(storeId?: string) {
+    const qs = storeId ? `?storeId=${encodeURIComponent(storeId)}` : '';
+    return this.request<any>(`/api/saas/subscription${qs}`, {}, 'Failed to fetch subscription status');
   }
 
-  async updateSubscriptionRate(dailyRate: number, pin: string, storeId = 'store-01') {
-    const headers = await this.ensureHeaders();
-    const res = await fetch('/api/saas/subscription', {
-      method: 'PUT',
-      headers,
-      body: JSON.stringify({ storeId, dailyRate, pin }),
-    });
-    return this.handleResponse<{ success: boolean; message: string }>(res, 'Failed to update daily rate');
+  async updateSubscriptionSettings(data: {
+    storeId?: string;
+    dailyRate?: number;
+    planTier?: string;
+    storeName?: string;
+    ownerPhone?: string;
+    county?: string;
+    pin: string;
+  }) {
+    return this.request<{ success: boolean; message: string }>(
+      '/api/saas/subscription',
+      { method: 'PUT', body: JSON.stringify(data) },
+      'Failed to update store settings'
+    );
   }
 
-  async topupSubscription(amount: number, phone: string, storeId = 'store-01') {
-    const headers = await this.ensureHeaders();
-    const res = await fetch('/api/saas/topup', {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({ storeId, amount, phone }),
-    });
-    return this.handleResponse<{
-      success: boolean;
-      checkoutRequestId: string;
-      daysAdded?: number;
-      message: string;
-    }>(res, 'Failed to initiate SaaS recharge');
+  async topupSubscription(payload: {
+    amount: number;
+    phone: string;
+    mode?: 'stk_push' | 'manual_claim';
+    mpesaReceipt?: string;
+    notes?: string;
+    storeId?: string;
+  }) {
+    return this.request<any>(
+      '/api/saas/topup',
+      { method: 'POST', body: JSON.stringify(payload) },
+      'Failed to submit license payment'
+    );
   }
 
-  // --- Tenant Daraja API Credentials ---
-  async getDarajaSettings(storeId = 'store-01') {
-    const headers = await this.ensureHeaders();
-    const res = await fetch(`/api/settings/daraja?storeId=${storeId}`, { headers });
-    return this.handleResponse<{
-      darajaType: 'BuyGoods' | 'Paybill';
-      shortcode: string;
-      consumerKeyMasked: string;
-      consumerSecretMasked: string;
-      passkeyMasked: string;
-      hasConsumerKey: boolean;
-      hasConsumerSecret: boolean;
-      hasPasskey: boolean;
-      isConfigured: boolean;
-    }>(res, 'Failed to fetch Daraja settings');
+  // --- Super Admin (Platform Owner) ---
+  async getSuperAdminOverview() {
+    return this.request<any>('/api/saas/admin', {}, 'Failed to load Platform Owner console');
+  }
+
+  async superAdminAction(payload: Record<string, any>) {
+    return this.request<any>(
+      '/api/saas/admin',
+      { method: 'POST', body: JSON.stringify(payload) },
+      'Platform Owner action failed'
+    );
+  }
+
+  // --- Integrations: Daraja + SMS ---
+  async getDarajaSettings(storeId?: string) {
+    const qs = storeId ? `?storeId=${encodeURIComponent(storeId)}` : '';
+    return this.request<any>(`/api/settings/daraja${qs}`, {}, 'Failed to fetch Daraja settings');
   }
 
   async saveDarajaSettings(data: {
     shortcode: string;
+    storeNumber?: string;
     darajaType: 'BuyGoods' | 'Paybill';
     consumerKey?: string;
     consumerSecret?: string;
@@ -343,28 +337,38 @@ class ApiService {
     pin: string;
     storeId?: string;
   }) {
-    const headers = await this.ensureHeaders();
-    const res = await fetch('/api/settings/daraja', {
-      method: 'POST',
-      headers,
-      body: JSON.stringify(data),
-    });
-    return this.handleResponse<{ success: boolean; message: string; shortcode: string }>(
-      res,
+    return this.request<any>(
+      '/api/settings/daraja',
+      { method: 'POST', body: JSON.stringify(data) },
       'Failed to save Daraja settings'
     );
   }
 
-  async testDarajaSettings(shortcode?: string, storeId = 'store-01') {
-    const headers = await this.ensureHeaders();
-    const res = await fetch('/api/settings/daraja/test', {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({ storeId, shortcode }),
-    });
-    return this.handleResponse<{ success: boolean; mode: string; message: string }>(
-      res,
+  async testDarajaSettings(shortcode?: string, storeId?: string) {
+    return this.request<{ success: boolean; mode: string; message: string }>(
+      '/api/settings/daraja/test',
+      { method: 'POST', body: JSON.stringify({ storeId, shortcode }) },
       'Failed to test Daraja credentials'
+    );
+  }
+
+  async getSmsSettings(storeId?: string) {
+    const qs = storeId ? `?storeId=${encodeURIComponent(storeId)}` : '';
+    return this.request<any>(`/api/settings/sms${qs}`, {}, 'Failed to fetch SMS settings');
+  }
+
+  async saveSmsSettings(data: {
+    provider?: string;
+    username: string;
+    apiKey?: string;
+    senderId?: string;
+    pin: string;
+    storeId?: string;
+  }) {
+    return this.request<any>(
+      '/api/settings/sms',
+      { method: 'POST', body: JSON.stringify(data) },
+      'Failed to save SMS settings'
     );
   }
 }

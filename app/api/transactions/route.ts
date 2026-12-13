@@ -1,16 +1,18 @@
 import { NextResponse } from 'next/server';
 import { queryAll, execute } from '@/lib/db/index';
-import { requireAuth, sanitizeHeaderValue, AuthError } from '@/lib/auth';
+import { requireAuth, requireActiveSubscription, sanitizeHeaderValue, AuthError } from '@/lib/auth';
+import { logAudit } from '@/lib/audit';
 import { ShiftTransaction } from '@/src/types';
 
 export const dynamic = 'force-dynamic';
 
 export async function GET(request: Request) {
   try {
-    await requireAuth(request);
+    const user = await requireAuth(request);
 
     const transactions = queryAll<ShiftTransaction>(
-      'SELECT * FROM transactions ORDER BY created_at DESC;'
+      'SELECT * FROM transactions WHERE store_id = ? ORDER BY created_at DESC LIMIT 200;',
+      [user.storeId]
     );
     return NextResponse.json(transactions);
   } catch (error: any) {
@@ -24,6 +26,8 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   try {
     const user = await requireAuth(request);
+    requireActiveSubscription(user);
+
     const tx: ShiftTransaction = await request.json();
 
     if (!tx.totalAmount || typeof tx.totalAmount !== 'number' || tx.totalAmount <= 0) {
@@ -34,17 +38,18 @@ export async function POST(request: Request) {
     const time = tx.time || new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 
     const cleanFarmerName = sanitizeHeaderValue(tx.farmerName || 'Walk-in Customer');
-    const cleanAgriculturalBlock = sanitizeHeaderValue(tx.agriculturalBlock || 'Kerugoya Branch');
+    const cleanAgriculturalBlock = sanitizeHeaderValue(tx.agriculturalBlock || 'Store Counter');
     const cleanItemsSummary = sanitizeHeaderValue(tx.itemsSummary || 'Counter inputs purchase');
     const cleanChannel = sanitizeHeaderValue(tx.channel || 'Cash');
     const cleanChannelRef = tx.channelRef ? sanitizeHeaderValue(tx.channelRef) : null;
     const cleanType = sanitizeHeaderValue(tx.type || 'Retail Counter Sale');
 
     execute(
-      `INSERT INTO transactions (id, time, type, farmerName, agriculturalBlock, itemsSummary, totalAmount, channel, channelRef, status, creditAmount)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+      `INSERT INTO transactions (id, store_id, time, type, farmerName, agriculturalBlock, itemsSummary, totalAmount, channel, channelRef, status, creditAmount)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
       [
         id,
+        user.storeId,
         time,
         cleanType,
         cleanFarmerName,
@@ -58,11 +63,12 @@ export async function POST(request: Request) {
       ]
     );
 
-    execute('INSERT INTO audit_logs (username, action, details) VALUES (?, ?, ?);', [
+    logAudit(
+      user.storeId,
       user.username,
       'TRANSACTION_RECORDED',
-      `Recorded transaction ${id} (${cleanType} - KES ${tx.totalAmount}) via ${cleanChannel} by ${user.username}.`,
-    ]);
+      `Recorded transaction ${id} (${cleanType} - KES ${tx.totalAmount}) via ${cleanChannel} by ${user.username}.`
+    );
 
     return NextResponse.json({ success: true, id });
   } catch (error: any) {

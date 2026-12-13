@@ -1,8 +1,9 @@
 import { NextResponse } from 'next/server';
 import { runMigrations } from '@/lib/db/migrations';
-import { queryAll, queryOne, execute } from '@/lib/db/index';
+import { queryAll, queryOne } from '@/lib/db/index';
 import { requireAuth, assertRole, AuthError } from '@/lib/auth';
 import { createFullDisasterRecoverySnapshot, restoreDisasterRecoverySnapshot } from '@/lib/bcdr/index';
+import { logAudit } from '@/lib/audit';
 
 export const dynamic = 'force-dynamic';
 
@@ -13,28 +14,34 @@ export async function GET(request: Request) {
 
     if (action === 'backup') {
       const user = await requireAuth(request);
-      assertRole(user, ['admin']);
+      assertRole(user, ['super_admin', 'admin', 'manager']);
 
-      const snapshot = createFullDisasterRecoverySnapshot();
-      execute('INSERT INTO audit_logs (username, action, details) VALUES (?, ?, ?);', [
+      // Super admin exports full platform; store manager exports strictly their own store
+      const scopeStoreId = user.role === 'super_admin' ? undefined : user.storeId;
+      const snapshot = createFullDisasterRecoverySnapshot(scopeStoreId);
+      logAudit(
+        user.storeId,
         user.username,
         'BCDR_BACKUP_EXPORTED',
-        `Exported encrypted disaster recovery snapshot (Checksum: ${snapshot.manifest.checksum.substring(0, 16)}...) by ${user.username}.`,
-      ]);
+        `Exported disaster recovery snapshot (Scope: ${snapshot.manifest.scope}, Checksum: ${snapshot.manifest.checksum.substring(0, 16)}...).`
+      );
 
       return NextResponse.json(snapshot);
     }
 
     if (action === 'audit_logs') {
       const user = await requireAuth(request);
-      assertRole(user, ['admin', 'manager']);
+      assertRole(user, ['super_admin', 'admin', 'manager']);
 
-      const logs = queryAll('SELECT * FROM audit_logs ORDER BY id DESC LIMIT 50;');
+      const logs =
+        user.role === 'super_admin'
+          ? queryAll('SELECT * FROM audit_logs ORDER BY id DESC LIMIT 100;')
+          : queryAll('SELECT * FROM audit_logs WHERE store_id = ? ORDER BY id DESC LIMIT 50;', [user.storeId]);
       return NextResponse.json(logs);
     }
 
     const user = await requireAuth(request);
-    assertRole(user, ['admin', 'manager']);
+    assertRole(user, ['super_admin', 'admin', 'manager']);
 
     const migrationResult = runMigrations();
     const versionRow = queryOne<{ value: string }>('SELECT value FROM system_info WHERE key = ?;', ['version']);
@@ -42,8 +49,8 @@ export async function GET(request: Request) {
 
     return NextResponse.json({
       status: 'healthy',
-      version: versionRow?.value || '1.4.0',
-      database: process.env.DATABASE_URL ? 'PostgreSQL (Prisma)' : 'SQLite (agroflow.db)',
+      version: versionRow?.value || '2.0.0',
+      database: 'SQLite WAL (Multi-Tenant, Prisma PostgreSQL Schema Ready)',
       migrationStatus: migrationResult,
       appliedMigrations: migrations,
       timestamp: new Date().toISOString(),
@@ -59,28 +66,31 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   try {
     const user = await requireAuth(request);
-    assertRole(user, ['admin']);
+    assertRole(user, ['super_admin', 'admin']);
 
     const body = await request.json();
     const { action, backupData } = body;
 
     if (action === 'run_migrations') {
-      const result = runMigrations();
-      execute('INSERT INTO audit_logs (username, action, details) VALUES (?, ?, ?);', [
+      const result = runMigrations(true);
+      logAudit(
+        user.storeId,
         user.username,
         'PLATFORM_MIGRATIONS_RUN',
-        `Applied ${result.applied.length} pending schema updates. Total: ${result.total}`,
-      ]);
+        `Applied ${result.applied.length} pending schema updates. Total: ${result.total}`
+      );
       return NextResponse.json({ success: true, result });
     }
 
     if (action === 'restore' && backupData) {
-      const restoreResult = restoreDisasterRecoverySnapshot(backupData);
-      execute('INSERT INTO audit_logs (username, action, details) VALUES (?, ?, ?);', [
+      const targetStore = user.role === 'super_admin' ? undefined : user.storeId;
+      const restoreResult = restoreDisasterRecoverySnapshot(backupData, targetStore);
+      logAudit(
+        user.storeId,
         user.username,
         'BCDR_DATABASE_RESTORED',
-        `Restored database from snapshot (Manifest Timestamp: ${backupData.manifest?.timestamp}) by ${user.username}.`,
-      ]);
+        `Restored database from snapshot (Manifest Timestamp: ${backupData.manifest?.timestamp}) by ${user.username}.`
+      );
 
       return NextResponse.json({ success: true, message: restoreResult.message });
     }

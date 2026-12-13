@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { ScreenType } from '../types';
+import { ScreenType, AuthUserProfile } from '../types';
 
 interface HeaderProps {
   currentScreen: ScreenType;
@@ -7,19 +7,21 @@ interface HeaderProps {
   onOpenSearch?: () => void;
   searchQuery: string;
   onSearchChange: (q: string) => void;
+  currentUser?: AuthUserProfile | null;
   subscription?: {
     daysRemaining: number;
     subscriptionStatus: 'active' | 'grace_period' | 'locked';
     dailyRate: number;
+    storeName?: string;
   } | null;
   onOpenSubscriptionModal?: () => void;
 }
 
 export const Header: React.FC<HeaderProps> = ({
   currentScreen,
-  onNavigate,
   searchQuery,
   onSearchChange,
+  currentUser,
   subscription,
   onOpenSubscriptionModal,
 }) => {
@@ -48,24 +50,15 @@ export const Header: React.FC<HeaderProps> = ({
             humidity: Math.round(data.current?.relative_humidity_2m ?? 80),
           });
         }
-      } catch (e) {
-        setWeatherData({
-          location: locationName,
-          temp: 24,
-          humidity: 80,
-        });
+      } catch {
+        setWeatherData({ location: locationName, temp: 24, humidity: 80 });
       }
     };
 
     if (typeof window !== 'undefined' && 'geolocation' in navigator) {
       navigator.geolocation.getCurrentPosition(
-        (pos) => {
-          const { latitude, longitude } = pos.coords;
-          fetchWeather(latitude, longitude, 'Local Station');
-        },
-        () => {
-          fetchWeather(-0.518, 37.28, 'Kirinyaga');
-        },
+        (pos) => fetchWeather(pos.coords.latitude, pos.coords.longitude, 'Local Station'),
+        () => fetchWeather(-0.518, 37.28, 'Kirinyaga'),
         { timeout: 5000 }
       );
     } else {
@@ -94,6 +87,15 @@ export const Header: React.FC<HeaderProps> = ({
     }
   };
 
+  const displayName = currentUser?.name || 'Staff Member';
+  const displayRole = currentUser?.role ? currentUser.role.replace('_', ' ') : 'Staff';
+  const initials = displayName
+    .split(' ')
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((p) => p[0].toUpperCase())
+    .join('') || 'AF';
+
   return (
     <header className="h-16 bg-white border-b border-[#dae2fd] px-6 flex items-center justify-between sticky top-0 z-10 shadow-xs">
       <div>
@@ -103,7 +105,7 @@ export const Header: React.FC<HeaderProps> = ({
       </div>
 
       <div className="flex items-center gap-4">
-        <div className="relative w-72">
+        <div className="relative w-72 hidden md:block">
           <span className="material-symbols-outlined absolute left-3 top-2.5 text-gray-400 text-lg">
             search
           </span>
@@ -174,11 +176,11 @@ export const Header: React.FC<HeaderProps> = ({
 
         <div className="flex items-center gap-3 pl-2 border-l border-gray-200">
           <div className="w-8 h-8 rounded-full bg-[#003b1b] border-2 border-[#11bf36] text-white flex items-center justify-center font-bold text-xs">
-            JM
+            {initials}
           </div>
           <div className="hidden sm:block text-left leading-tight">
-            <div className="text-xs font-bold text-[#131b2e]">John Mwangi</div>
-            <div className="text-[10px] text-gray-500">Manager</div>
+            <div className="text-xs font-bold text-[#131b2e]">{displayName}</div>
+            <div className="text-[10px] text-gray-500 capitalize">{displayRole}</div>
           </div>
         </div>
       </div>

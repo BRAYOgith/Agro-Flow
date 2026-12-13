@@ -1,14 +1,16 @@
 import { NextResponse } from 'next/server';
-import { queryOne } from '@/lib/db/index';
+import { queryOne, execute } from '@/lib/db/index';
 import { decryptSecret } from '@/lib/crypto';
-import { requireAuth, assertStoreAccess, AuthError } from '@/lib/auth';
-import { initiateDarajaStkPush } from '@/lib/services/daraja';
+import { requireAuth, assertStoreAccess, requireActiveSubscription, AuthError } from '@/lib/auth';
+import { initiateDarajaStkPush, formatKenyanPhone } from '@/lib/services/daraja';
 
 export async function POST(request: Request) {
   try {
     const user = await requireAuth(request);
+    requireActiveSubscription(user);
+
     const body = await request.json();
-    const { storeId = user.storeId || 'store-01', phone, amount, accountReference = 'AgroFlow-Sale' } = body;
+    const { storeId = user.storeId, phone, amount, accountReference = 'AgroFlowSale' } = body;
 
     assertStoreAccess(user, storeId);
 
@@ -21,20 +23,32 @@ export async function POST(request: Request) {
     }
 
     const store = queryOne<any>(
-      `SELECT store_name, daraja_type, daraja_shortcode, daraja_consumer_key_encrypted, daraja_consumer_secret_encrypted, daraja_passkey_encrypted, daraja_active
+      `SELECT store_name, daraja_type, daraja_store_number, daraja_shortcode,
+              daraja_consumer_key_encrypted, daraja_consumer_secret_encrypted,
+              daraja_passkey_encrypted, daraja_active
        FROM store_subscription WHERE store_id = ?;`,
       [storeId]
     );
 
-    const tillNumber = store?.daraja_shortcode || process.env.DARAJA_SHORTCODE;
-    const consumerKey = store?.daraja_consumer_key_encrypted ? decryptSecret(store.daraja_consumer_key_encrypted) : process.env.DARAJA_CONSUMER_KEY;
-    const consumerSecret = store?.daraja_consumer_secret_encrypted ? decryptSecret(store.daraja_consumer_secret_encrypted) : process.env.DARAJA_CONSUMER_SECRET;
-    const passkey = store?.daraja_passkey_encrypted ? decryptSecret(store.daraja_passkey_encrypted) : process.env.DARAJA_PASSKEY;
+    const darajaType = store?.daraja_type === 'Paybill' ? 'Paybill' : 'BuyGoods';
+    const storeNumber = store?.daraja_store_number || undefined;
+    const tillNumber = store?.daraja_shortcode || undefined;
+    const consumerKey = store?.daraja_consumer_key_encrypted
+      ? decryptSecret(store.daraja_consumer_key_encrypted)
+      : undefined;
+    const consumerSecret = store?.daraja_consumer_secret_encrypted
+      ? decryptSecret(store.daraja_consumer_secret_encrypted)
+      : undefined;
+    const passkey = store?.daraja_passkey_encrypted
+      ? decryptSecret(store.daraja_passkey_encrypted)
+      : undefined;
 
     const result = await initiateDarajaStkPush({
       phone,
       amount: Number(amount),
       accountReference,
+      darajaType,
+      storeNumber,
       shortcode: tillNumber,
       consumerKey,
       consumerSecret,
@@ -45,15 +59,30 @@ export async function POST(request: Request) {
       return NextResponse.json(
         {
           success: false,
+          mode: result.mode || 'error',
           error: result.error || result.responseDescription,
           customerMessage: result.customerMessage,
         },
-        { status: 400 }
+        { status: result.mode === 'not_configured' ? 200 : 400 }
       );
     }
 
+    // Track intent so /api/payments/mpesa/callback reconciles this exact store & transaction without duplicates
+    execute(
+      `INSERT OR REPLACE INTO stk_checkout_intents (checkout_request_id, merchant_request_id, store_id, purpose, amount, phone, status)
+       VALUES (?, ?, ?, 'pos_sale', ?, ?, 'pending');`,
+      [
+        result.checkoutRequestId,
+        result.merchantRequestId,
+        storeId,
+        Number(amount),
+        formatKenyanPhone(phone),
+      ]
+    );
+
     return NextResponse.json({
       success: true,
+      mode: 'live',
       checkoutRequestId: result.checkoutRequestId,
       merchantRequestId: result.merchantRequestId,
       customerMessage: result.customerMessage,

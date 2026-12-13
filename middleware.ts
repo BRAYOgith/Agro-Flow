@@ -55,6 +55,7 @@ export async function middleware(request: NextRequest) {
   if (
     pathname.startsWith('/api/auth/login') ||
     pathname.startsWith('/api/auth/logout') ||
+    pathname.startsWith('/api/auth/signup') ||
     pathname.startsWith('/api/health') ||
     pathname.startsWith('/api/payments/mpesa/callback') ||
     pathname.startsWith('/api/saas/callback') ||

@@ -8,6 +8,7 @@ datasource db {
 
 model User {
   id           String   @id @default(uuid())
+  storeId      String   @default("store-01") @map("store_id")
   username     String   @unique
   name         String
   role         String
@@ -17,11 +18,13 @@ model User {
   createdAt    DateTime @default(now()) @map("created_at")
   updatedAt    DateTime @updatedAt @map("updated_at")
 
+  @@index([storeId])
   @@map("users")
 }
 
 model Product {
   id            String   @id @default(uuid())
+  storeId       String   @default("store-01") @map("store_id")
   name          String
   category      String
   categoryType  String   @map("category_type")
@@ -32,9 +35,9 @@ model Product {
   batchNo       String?  @map("batch_no")
   expiryDate    String?  @map("expiry_date")
   daysToExpiry  Int      @default(0) @map("days_to_expiry")
-  stockCount    Int      @default(0) @map("stock_count")
+  stockCount    Float    @default(0) @map("stock_count")
   unit          String?
-  minStock      Int      @default(0) @map("min_stock")
+  minStock      Float    @default(0) @map("min_stock")
   costPrice     Float    @default(0) @map("cost_price")
   retailPrice   Float    @default(0) @map("retail_price")
   marginPercent Float    @default(0) @map("margin_percent")
@@ -46,11 +49,13 @@ model Product {
   createdAt     DateTime @default(now()) @map("created_at")
   updatedAt     DateTime @updatedAt @map("updated_at")
 
+  @@index([storeId])
   @@map("products")
 }
 
 model Farmer {
   id                 String   @id @default(uuid())
+  storeId            String   @default("store-01") @map("store_id")
   nationalId         String   @map("national_id")
   name               String
   phone              String
@@ -72,37 +77,43 @@ model Farmer {
   createdAt          DateTime @default(now()) @map("created_at")
   updatedAt          DateTime @updatedAt @map("updated_at")
 
+  @@index([storeId])
   @@map("farmers")
 }
 
 model Transaction {
-  id                 String   @id @default(uuid())
-  time               String
-  type               String
-  farmerName         String   @map("farmer_name")
-  agriculturalBlock  String?  @map("agricultural_block")
-  itemsSummary       String   @map("items_summary")
-  totalAmount        Float    @default(0) @map("total_amount")
-  channel            String
-  channelRef         String?  @map("channel_ref")
-  status             String
-  creditAmount       Float?   @map("credit_amount")
-  createdAt          DateTime @default(now()) @map("created_at")
+  id                String   @id @default(uuid())
+  storeId           String   @default("store-01") @map("store_id")
+  time              String
+  type              String
+  farmerName        String   @map("farmer_name")
+  agriculturalBlock String?  @map("agricultural_block")
+  itemsSummary      String   @map("items_summary")
+  totalAmount       Float    @default(0) @map("total_amount")
+  channel           String
+  channelRef        String?  @map("channel_ref")
+  status            String
+  creditAmount      Float?   @map("credit_amount")
+  createdAt         DateTime @default(now()) @map("created_at")
 
+  @@index([storeId, createdAt])
   @@map("transactions")
 }
 
-model Denomination {
-  denomination String @id
+model StoreDenomination {
+  storeId      String @map("store_id")
+  denomination String
   unitValue    Int    @map("unit_value")
   count        Int    @default(0)
   subtotal     Float  @default(0)
 
-  @@map("denominations")
+  @@id([storeId, denomination])
+  @@map("store_denominations")
 }
 
 model InwardLine {
   id        String  @id @default(uuid())
+  storeId   String  @default("store-01") @map("store_id")
   sku       String
   spec      String?
   batchNo   String? @map("batch_no")
@@ -116,11 +127,13 @@ model InwardLine {
   status    String
   isFlagged Boolean @default(false) @map("is_flagged")
 
+  @@index([storeId])
   @@map("inward_lines")
 }
 
 model AuditLog {
   id        Int      @id @default(autoincrement())
+  storeId   String   @default("store-01") @map("store_id")
   timestamp DateTime @default(now())
   username  String
   action    String
@@ -128,63 +141,111 @@ model AuditLog {
   prevHash  String?  @map("prev_hash")
   hash      String?
 
+  @@index([storeId, id])
   @@map("audit_logs")
 }
 
 model ShiftRecord {
-  id                 String    @id @default(uuid())
-  cashierId          String    @map("cashier_id")
-  cashierName        String    @map("cashier_name")
-  openedAt           DateTime  @default(now()) @map("opened_at")
-  closedAt           DateTime? @map("closed_at")
-  openingFloat       Float     @default(0) @map("opening_float")
-  closingCash        Float?    @map("closing_cash")
-  expectedCash       Float?    @map("expected_cash")
-  variance           Float?
-  managerName        String?   @map("manager_name")
-  status             String    @default("open")
+  id           String    @id @default(uuid())
+  storeId      String    @default("store-01") @map("store_id")
+  cashierId    String    @map("cashier_id")
+  cashierName  String    @map("cashier_name")
+  openedAt     DateTime  @default(now()) @map("opened_at")
+  closedAt     DateTime? @map("closed_at")
+  openingFloat Float     @default(0) @map("opening_float")
+  closingCash  Float?    @map("closing_cash")
+  expectedCash Float?    @map("expected_cash")
+  variance     Float?
+  managerName  String?   @map("manager_name")
+  status       String    @default("open")
 
+  @@index([storeId, closedAt])
   @@map("shift_records")
 }
 
 model StoreSubscription {
-  storeId                        String   @id @map("store_id")
-  storeName                      String   @map("store_name")
-  ownerPhone                     String   @map("owner_phone")
-  dailyRate                      Int      @default(100) @map("daily_rate")
-  walletBalance                  Float    @default(0) @map("wallet_balance")
-  licensedUntil                  DateTime @map("licensed_until")
-  subscriptionStatus             String   @default("active") @map("subscription_status")
-  darajaType                     String   @default("BuyGoods") @map("daraja_type")
-  darajaShortcode                String?  @map("daraja_shortcode")
-  darajaConsumerKeyEncrypted     String?  @map("daraja_consumer_key_encrypted")
-  darajaConsumerSecretEncrypted  String?  @map("daraja_consumer_secret_encrypted")
-  darajaPasskeyEncrypted         String?  @map("daraja_passkey_encrypted")
-  darajaActive                   Boolean  @default(false) @map("daraja_active")
-  updatedAt                      DateTime @default(now()) @updatedAt @map("updated_at")
+  storeId                       String   @id @map("store_id")
+  storeName                     String   @map("store_name")
+  ownerPhone                    String   @map("owner_phone")
+  county                        String   @default("Kirinyaga")
+  planTier                      String   @default("starter") @map("plan_tier")
+  dailyRate                     Int      @default(100) @map("daily_rate")
+  walletBalance                 Float    @default(0) @map("wallet_balance")
+  licensedUntil                 DateTime @map("licensed_until")
+  subscriptionStatus            String   @default("active") @map("subscription_status")
+  darajaType                    String   @default("BuyGoods") @map("daraja_type")
+  darajaStoreNumber             String?  @map("daraja_store_number")
+  darajaShortcode               String?  @map("daraja_shortcode")
+  darajaConsumerKeyEncrypted    String?  @map("daraja_consumer_key_encrypted")
+  darajaConsumerSecretEncrypted String?  @map("daraja_consumer_secret_encrypted")
+  darajaPasskeyEncrypted        String?  @map("daraja_passkey_encrypted")
+  darajaActive                  Boolean  @default(false) @map("daraja_active")
+  smsProvider                   String   @default("africastalking") @map("sms_provider")
+  smsUsername                   String?  @map("sms_username")
+  smsApiKeyEncrypted            String?  @map("sms_api_key_encrypted")
+  smsSenderId                   String?  @map("sms_sender_id")
+  smsActive                     Boolean  @default(false) @map("sms_active")
+  createdAt                     DateTime @default(now()) @map("created_at")
+  updatedAt                     DateTime @default(now()) @updatedAt @map("updated_at")
 
   @@map("store_subscription")
 }
 
 model SaasPaymentLog {
-  id           String   @id @default(uuid())
-  storeId      String   @map("store_id")
-  mpesaReceipt String   @unique @map("mpesa_receipt")
-  amount       Float
-  phone        String
-  daysAdded    Int      @map("days_added")
-  processedAt  DateTime @default(now()) @map("processed_at")
+  id            String   @id @default(uuid())
+  storeId       String   @map("store_id")
+  mpesaReceipt  String   @unique @map("mpesa_receipt")
+  amount        Float
+  phone         String
+  daysAdded     Int      @map("days_added")
+  paymentMethod String   @default("mpesa_stk") @map("payment_method")
+  approvedBy    String?  @map("approved_by")
+  processedAt   DateTime @default(now()) @map("processed_at")
 
   @@map("saas_payment_logs")
 }
 
+model SaasManualClaim {
+  id           String    @id @default(uuid())
+  storeId      String    @map("store_id")
+  mpesaReceipt String    @unique @map("mpesa_receipt")
+  amount       Float
+  phone        String
+  status       String    @default("pending")
+  submittedBy  String?   @map("submitted_by")
+  reviewedBy   String?   @map("reviewed_by")
+  notes        String?
+  createdAt    DateTime  @default(now()) @map("created_at")
+  reviewedAt   DateTime? @map("reviewed_at")
+
+  @@map("saas_manual_claims")
+}
+
+model StkCheckoutIntent {
+  checkoutRequestId String   @id @map("checkout_request_id")
+  merchantRequestId String?  @map("merchant_request_id")
+  storeId           String   @map("store_id")
+  purpose           String
+  transactionId     String?  @map("transaction_id")
+  amount            Float
+  phone             String
+  status            String   @default("pending")
+  mpesaReceipt      String?  @map("mpesa_receipt")
+  createdAt         DateTime @default(now()) @map("created_at")
+  updatedAt         DateTime @default(now()) @updatedAt @map("updated_at")
+
+  @@map("stk_checkout_intents")
+}
+
 model SmsOutbox {
   id             String   @id @default(uuid())
+  storeId        String   @default("store-01") @map("store_id")
   recipientPhone String   @map("recipient_phone")
   message        String
   status         String   @default("queued")
   providerRef    String?  @map("provider_ref")
   createdAt      DateTime @default(now()) @map("created_at")
 
+  @@index([storeId, createdAt])
   @@map("sms_outbox")
 }

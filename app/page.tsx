@@ -1,7 +1,18 @@
 'use client';
 
 import React, { useState, useEffect, useCallback } from 'react';
-import { ScreenType, ProductItem, CartItem, FarmerRecord, ShiftTransaction, DenominationTally, InwardLineItem } from '@/src/types';
+import {
+  ScreenType,
+  ProductItem,
+  CartItem,
+  FarmerRecord,
+  ShiftTransaction,
+  DenominationTally,
+  ShiftSummary,
+  InwardLineItem,
+  AuthUserProfile,
+  CompletedReceipt,
+} from '@/src/types';
 import { api } from '@/src/services/api';
 import { Sidebar } from '@/src/components/Sidebar';
 import { Header } from '@/src/components/Header';
@@ -17,6 +28,7 @@ import { LoginModal } from '@/src/components/LoginModal';
 import { LandingLoginPage } from '@/src/components/LandingLoginPage';
 import { SubscriptionModal } from '@/src/components/SubscriptionModal';
 import { DarajaSettingsModal } from '@/src/components/DarajaSettingsModal';
+import { SuperAdminModal } from '@/src/components/SuperAdminModal';
 
 export default function Home() {
   const [currentScreen, setCurrentScreen] = useState<ScreenType>('dashboard');
@@ -24,48 +36,41 @@ export default function Home() {
   const [farmers, setFarmers] = useState<FarmerRecord[]>([]);
   const [transactions, setTransactions] = useState<ShiftTransaction[]>([]);
   const [denominations, setDenominations] = useState<DenominationTally[]>([]);
+  const [shiftSummary, setShiftSummary] = useState<ShiftSummary | null>(null);
   const [inwardLines, setInwardLines] = useState<InwardLineItem[]>([]);
   const [cart, setCart] = useState<CartItem[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
-  const [toastMessage, setToastMessage] = useState<{ title: string; desc: string; type?: 'success' | 'info' } | null>(null);
+  const [lastReceipt, setLastReceipt] = useState<CompletedReceipt | null>(null);
+  const [toastMessage, setToastMessage] = useState<{
+    title: string;
+    desc: string;
+    type?: 'success' | 'info';
+    actionUrl?: string;
+    actionLabel?: string;
+  } | null>(null);
 
   // Auth & Platform Modal state
-  const [currentUser, setCurrentUser] = useState<any>(null);
+  const [currentUser, setCurrentUser] = useState<AuthUserProfile | null>(null);
+  const [authChecked, setAuthChecked] = useState(false);
   const [showLoginModal, setShowLoginModal] = useState(false);
   const [showPlatformUpdateModal, setShowPlatformUpdateModal] = useState(false);
+  const [showSuperAdminModal, setShowSuperAdminModal] = useState(false);
 
-  // SaaS Subscription & Tenant Daraja Modal states
+  // SaaS Subscription & Integrations Modal states
   const [subscription, setSubscription] = useState<any>(null);
   const [showSubscriptionModal, setShowSubscriptionModal] = useState(false);
   const [showDarajaModal, setShowDarajaModal] = useState(false);
 
-  const showToast = (title: string, desc: string, type: 'success' | 'info' = 'success') => {
-    setToastMessage({ title, desc, type });
-    setTimeout(() => setToastMessage(null), 4500);
+  const showToast = (
+    title: string,
+    desc: string,
+    type: 'success' | 'info' = 'success',
+    actionUrl?: string,
+    actionLabel?: string
+  ) => {
+    setToastMessage({ title, desc, type, actionUrl, actionLabel });
+    setTimeout(() => setToastMessage(null), actionUrl ? 9000 : 4500);
   };
-
-  // Load live data from SQLite API endpoints
-  const loadData = useCallback(async () => {
-    try {
-      const [prodsData, farmersData, txData, denData, inwData, subData] = await Promise.all([
-        api.getProducts(undefined, searchQuery),
-        api.getFarmers(undefined, undefined, searchQuery),
-        api.getTransactions(),
-        api.getDenominations(),
-        api.getInwardLines(),
-        api.getSubscription().catch(() => null),
-      ]);
-
-      setProducts(prodsData);
-      setFarmers(farmersData);
-      setTransactions(txData);
-      setDenominations(denData);
-      setInwardLines(inwData);
-      if (subData) setSubscription(subData);
-    } catch (err: any) {
-      console.error('Error loading API data:', err);
-    }
-  }, [searchQuery, cart.length]);
 
   const getDefaultScreenForRole = (role?: string): ScreenType => {
     const r = (role || '').toLowerCase();
@@ -73,25 +78,59 @@ export default function Home() {
     return 'dashboard';
   };
 
-  useEffect(() => {
-    // Check if user is logged in
-    const storedUser = localStorage.getItem('agroflow_user');
-    const token = localStorage.getItem('agroflow_token');
-    if (!storedUser || !token) {
-      setShowLoginModal(true);
-    } else {
-      try {
-        const u = JSON.parse(storedUser);
-        setCurrentUser(u);
-        setCurrentScreen(getDefaultScreenForRole(u.role));
-      } catch (e) {
-        setShowLoginModal(true);
-      }
-    }
-    loadData();
-  }, [loadData]);
+  const loadData = useCallback(async (openingFloat?: number) => {
+    try {
+      const [prodsData, farmersData, txData, shiftData, inwData, subData] = await Promise.all([
+        api.getProducts(undefined, searchQuery),
+        api.getFarmers(undefined, undefined, searchQuery),
+        api.getTransactions(),
+        api.getShiftSummary(openingFloat),
+        api.getInwardLines(),
+        api.getSubscription().catch(() => null),
+      ]);
 
-  // Global Keyboard Shortcut Listeners (F1, F2, F3, F4, F9)
+      setProducts(prodsData);
+      setFarmers(farmersData);
+      setTransactions(txData);
+      setShiftSummary(shiftData);
+      setDenominations(Array.isArray(shiftData?.denominations) ? shiftData.denominations : []);
+      setInwardLines(inwData);
+      if (subData) setSubscription(subData);
+    } catch (err: any) {
+      console.error('Error loading API data:', err);
+    }
+  }, [searchQuery]);
+
+  // Verify HttpOnly session cookie securely on mount (no localStorage JWT!)
+  useEffect(() => {
+    let mounted = true;
+    api
+      .getSession()
+      .then((res) => {
+        if (!mounted) return;
+        setCurrentUser(res.user);
+        setCurrentScreen(getDefaultScreenForRole(res.user.role));
+        setShowLoginModal(false);
+        setAuthChecked(true);
+      })
+      .catch(() => {
+        if (!mounted) return;
+        setCurrentUser(null);
+        setShowLoginModal(true);
+        setAuthChecked(true);
+      });
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (currentUser) {
+      loadData();
+    }
+  }, [currentUser, loadData]);
+
+  // Global Keyboard Shortcut Listeners (F1, F2, F3, F4)
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'F2') {
@@ -114,7 +153,6 @@ export default function Home() {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [currentScreen]);
 
-  // Cart operations
   const handleAddToCart = (product: ProductItem) => {
     setCart((prev) => {
       const existing = prev.find((item) => item.product.id === product.id);
@@ -133,12 +171,18 @@ export default function Home() {
       prev
         .map((item) => {
           if (item.product.id === productId) {
-            const newQty = item.quantity + delta;
+            const newQty = Math.round((item.quantity + delta) * 100) / 100;
             return newQty > 0 ? { ...item, quantity: newQty } : null;
           }
           return item;
         })
         .filter(Boolean) as CartItem[]
+    );
+  };
+
+  const handleSetCartQty = (productId: string, qty: number) => {
+    setCart((prev) =>
+      prev.map((item) => (item.product.id === productId ? { ...item, quantity: qty } : item))
     );
   };
 
@@ -163,10 +207,7 @@ export default function Home() {
       });
       return updated;
     });
-    showToast(
-      'Field Prescription Loaded',
-      `${items.length} prescribed products loaded into POS Counter cart.`
-    );
+    showToast('Field Prescription Loaded', `${items.length} prescribed products loaded into POS Counter cart.`);
   };
 
   const handleCompleteSale = async ({
@@ -174,24 +215,33 @@ export default function Home() {
     farmer,
     paymentMethod,
     mpesaPhone,
+    mpesaManualCode,
     sendSms,
   }: {
     cart: CartItem[];
     farmer: FarmerRecord | null;
     paymentMethod: 'M-Pesa' | 'Cash' | 'Credit';
     mpesaPhone: string;
+    mpesaManualCode?: string;
     cashTendered: number;
     sendSms: boolean;
-  }) => {
+  }): Promise<boolean> => {
     try {
-      let channelRef: string | undefined;
-      if (paymentMethod === 'M-Pesa') {
+      let channelRef: string | undefined = mpesaManualCode || undefined;
+      let mpesaMode: 'manual_code' | 'stk_pending' = 'manual_code';
+
+      if (paymentMethod === 'M-Pesa' && subscription?.darajaConfigured) {
         const stkResult = await api.initiateStkPush({
           phone: mpesaPhone,
           amount: cart.reduce((acc, item) => acc + item.product.retailPrice * item.quantity, 0),
           accountReference: farmer?.name?.slice(0, 10) || 'COUNTER',
         });
-        channelRef = stkResult.checkoutRequestId;
+        if (stkResult.success && stkResult.checkoutRequestId) {
+          channelRef = stkResult.checkoutRequestId;
+          mpesaMode = 'stk_pending';
+        } else {
+          throw new Error(stkResult.error || stkResult.customerMessage || 'STK Push failed');
+        }
       }
 
       const checkoutResult = await api.checkoutSale({
@@ -199,24 +249,28 @@ export default function Home() {
         farmerId: farmer?.id,
         paymentMethod,
         mpesaPhone,
+        mpesaMode,
         channelRef,
         sendSms,
       });
 
+      setLastReceipt(checkoutResult);
       await loadData();
       setCart([]);
       showToast(
-        `Sale Completed (${checkoutResult.transactionId})`,
-        `KES ${checkoutResult.totalAmount.toLocaleString()} paid via ${paymentMethod}. ${
-          sendSms ? `SMS receipt sent to ${farmer?.name || mpesaPhone}.` : ''
-        }`
+        `Sale Recorded (${checkoutResult.transactionId})`,
+        `KES ${checkoutResult.totalAmount.toLocaleString()} (${checkoutResult.status}) via ${paymentMethod}.`,
+        'success',
+        checkoutResult.smsResult?.whatsappUrl,
+        checkoutResult.smsResult?.mode === 'queued_no_keys' ? 'Send WhatsApp Receipt' : undefined
       );
+      return true;
     } catch (err: any) {
-      showToast('Sale Failed', err.message || 'Error processing sale');
+      showToast('Sale Failed', err.message || 'Error processing sale', 'info');
+      return false;
     }
   };
 
-  // Record Repayment via API
   const handleRecordRepayment = async (
     farmerId: string,
     amount: number,
@@ -227,7 +281,7 @@ export default function Home() {
     if (!farmer) return;
 
     try {
-      await api.updateFarmer(farmerId, { repaymentAmount: amount });
+      const updated = await api.updateFarmer(farmerId, { repaymentAmount: amount });
 
       await api.createTransaction({
         type: 'Farmer Credit Repayment',
@@ -243,44 +297,76 @@ export default function Home() {
       await loadData();
       showToast(
         'Payment Recorded',
-        `KES ${amount.toLocaleString()} credited to ${farmer.name}'s account. SMS confirmation sent.`
+        `KES ${amount.toLocaleString()} credited to ${farmer.name}'s account.`,
+        'success',
+        updated?.smsResult?.whatsappUrl,
+        updated?.smsResult?.mode === 'queued_no_keys' ? 'Send WhatsApp Receipt' : undefined
       );
     } catch (err: any) {
-      showToast('Repayment Error', err.message);
+      showToast('Repayment Error', err.message, 'info');
     }
   };
 
-  // SMS reminder
-  const handleSendSmsReminder = (farmer: FarmerRecord) => {
-    showToast(
-      'SMS Reminder Sent',
-      `Africa's Talking SMS reminder dispatched to ${farmer.name} (${farmer.phone}) for KES ${farmer.outstandingBalance.toLocaleString()}.`
-    );
+  // REAL Backend Reminder API (Live Africa's Talking SMS when configured, or Outbox + 1-click WhatsApp fallback!)
+  const handleSendSmsReminder = async (farmer: FarmerRecord) => {
+    try {
+      const res = await api.sendFarmerReminder(farmer.id);
+      if (res.mode === 'live_sms') {
+        showToast(
+          'SMS Reminder Dispatched',
+          `Live Africa's Talking SMS sent to ${farmer.name} (${res.recipient}) for KES ${farmer.outstandingBalance.toLocaleString()}.`
+        );
+      } else {
+        showToast(
+          'Reminder Queued (WhatsApp Ready)',
+          `Saved to SMS Outbox for ${farmer.name}. Click below to send instantly via WhatsApp (KES 0), or add Africa's Talking API keys in Integrations.`,
+          'info',
+          res.whatsappUrl,
+          'Open WhatsApp Reminder'
+        );
+      }
+    } catch (err: any) {
+      showToast('Reminder Failed', err.message || 'Could not trigger reminder', 'info');
+    }
   };
 
-  // Denomination update via API
   const handleUpdateDenominationCount = async (denomination: string, count: number) => {
     try {
       const updated = await api.updateDenomination(denomination, count);
       setDenominations(updated);
+      const summary = await api.getShiftSummary(shiftSummary?.openingFloat);
+      setShiftSummary(summary);
     } catch (err: any) {
       console.error(err);
     }
   };
 
-  // Commit GRN via API
   const handleCommitGrnToInventory = async () => {
     try {
-      await api.commitGrn();
+      const res = await api.commitGrn();
       await loadData();
-      showToast(
-        'GRN-2024-089 Committed',
-        '138 Verified units added to dispensary stock ledger. Twiga Chemical AP adjusted.'
-      );
+      showToast('GRN Committed', res.message || 'Verified units added to dispensary stock ledger.');
     } catch (err: any) {
-      showToast('GRN Error', err.message);
+      showToast('GRN Error', err.message, 'info');
     }
   };
+
+  const handleSignOut = async () => {
+    try {
+      await api.logout();
+    } catch {}
+    setCurrentUser(null);
+    setSubscription(null);
+    setShowLoginModal(true);
+  };
+
+  if (!authChecked) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-[#faf8ff] text-xs font-semibold text-gray-500">
+        Loading AgroFlow workspace...
+      </div>
+    );
+  }
 
   if (showLoginModal || !currentUser) {
     return (
@@ -289,18 +375,20 @@ export default function Home() {
           setCurrentUser(user);
           setCurrentScreen(getDefaultScreenForRole(user.role));
           setShowLoginModal(false);
-          loadData();
           showToast('Authenticated', `Signed in as ${user.name} (${user.role})`);
         }}
       />
     );
   }
 
+  const activeStoreName = subscription?.storeName || currentUser.storeName || 'AgroFlow Store';
+
   return (
     <div className="flex min-h-screen bg-[#faf8ff] text-[#131b2e] antialiased">
-      {/* Sidebar Navigation */}
       <Sidebar
         currentScreen={currentScreen}
+        storeName={activeStoreName}
+        userRole={currentUser.role}
         onNavigate={(screen) => {
           setCurrentScreen(screen);
           window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -310,30 +398,24 @@ export default function Home() {
         overdueCount={farmers.filter((f) => f.status === 'overdue' || (f.daysOverdue ?? 0) > 0).length}
         totalReceivables={farmers.reduce((sum, f) => sum + (f.outstandingBalance || 0), 0)}
         pendingGrnCount={inwardLines.length}
-        onSignOut={() => {
-          localStorage.removeItem('agroflow_token');
-          localStorage.removeItem('agroflow_user');
-          setCurrentUser(null);
-          setShowLoginModal(true);
-        }}
+        onSignOut={handleSignOut}
         onOpenPlatformUpdate={() => setShowPlatformUpdateModal(true)}
         onOpenSubscriptionModal={() => setShowSubscriptionModal(true)}
         onOpenDarajaModal={() => setShowDarajaModal(true)}
+        onOpenSuperAdminModal={() => setShowSuperAdminModal(true)}
       />
 
-      {/* Main Content Area */}
       <div className="flex-1 flex flex-col min-w-0">
-        {/* Sticky Header */}
         <Header
           currentScreen={currentScreen}
           onNavigate={setCurrentScreen}
           searchQuery={searchQuery}
           onSearchChange={setSearchQuery}
+          currentUser={currentUser}
           subscription={subscription}
           onOpenSubscriptionModal={() => setShowSubscriptionModal(true)}
         />
 
-        {/* Screen Container */}
         <main className="flex-1 p-6 overflow-y-auto">
           {currentScreen === 'dashboard' && (
             <OverviewScreen
@@ -352,9 +434,14 @@ export default function Home() {
               cart={cart}
               onAddToCart={handleAddToCart}
               onUpdateCartQty={handleUpdateCartQty}
+              onSetCartQty={handleSetCartQty}
               onRemoveFromCart={handleRemoveFromCart}
               onClearCart={handleClearCart}
               farmers={farmers}
+              darajaConfigured={Boolean(subscription?.darajaConfigured)}
+              storeTillNumber={subscription?.darajaShortcode || ''}
+              lastReceipt={lastReceipt}
+              onClearLastReceipt={() => setLastReceipt(null)}
               onCompleteSale={handleCompleteSale}
               isLocked={subscription?.subscriptionStatus === 'locked'}
               onOpenSubscriptionModal={() => setShowSubscriptionModal(true)}
@@ -367,7 +454,7 @@ export default function Home() {
               onNavigate={setCurrentScreen}
               onOpenQuickSale={() => setCurrentScreen('sales-pos')}
               onReceiveStock={() => setCurrentScreen('suppliers-pos')}
-              onRefreshData={loadData}
+              onRefreshData={() => loadData()}
             />
           )}
 
@@ -377,7 +464,7 @@ export default function Home() {
               products={products}
               onNavigate={setCurrentScreen}
               onPushPrescriptionToCart={handlePushPrescriptionToCart}
-              onRefreshData={loadData}
+              onRefreshData={() => loadData()}
             />
           )}
 
@@ -393,7 +480,11 @@ export default function Home() {
             <ShiftCloseScreen
               transactions={transactions}
               denominations={denominations}
+              shiftSummary={shiftSummary}
+              cashierName={currentUser.name}
+              storeName={activeStoreName}
               onUpdateDenominationCount={handleUpdateDenominationCount}
+              onRefreshShift={(flt) => loadData(flt)}
               onNavigate={setCurrentScreen}
             />
           )}
@@ -408,64 +499,74 @@ export default function Home() {
         </main>
       </div>
 
-      {/* Global Toast Notification */}
+      {/* Global Toast Notification (supports 1-click WhatsApp action link!) */}
       {toastMessage && (
-        <div className="fixed bottom-5 right-5 z-50 bg-[#003b1b] text-white px-4 py-3 rounded-xl shadow-2xl border border-[#87c695]/40 flex items-start gap-3 max-w-sm animate-in fade-in slide-in-from-bottom-3">
+        <div className="fixed bottom-5 right-5 z-50 bg-[#003b1b] text-white px-4 py-3 rounded-xl shadow-2xl border border-[#87c695]/40 flex items-start gap-3 max-w-sm print:hidden">
           <span className="material-symbols-outlined text-[#87c695] text-xl mt-0.5">
-            check_circle
+            {toastMessage.type === 'info' ? 'info' : 'check_circle'}
           </span>
           <div className="flex-1">
             <div className="text-xs font-bold text-white">{toastMessage.title}</div>
-            <div className="text-[11px] text-[#87c695] mt-0.5 leading-snug">
-              {toastMessage.desc}
-            </div>
+            <div className="text-[11px] text-[#87c695] mt-0.5 leading-snug">{toastMessage.desc}</div>
+            {toastMessage.actionUrl && toastMessage.actionLabel && (
+              <a
+                href={toastMessage.actionUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-block mt-2 px-3 py-1 bg-[#11bf36] hover:bg-[#0ea82f] text-white font-bold text-[11px] rounded-lg"
+              >
+                {toastMessage.actionLabel} →
+              </a>
+            )}
           </div>
-          <button
-            onClick={() => setToastMessage(null)}
-            className="text-white/60 hover:text-white text-sm"
-          >
+          <button onClick={() => setToastMessage(null)} className="text-white/60 hover:text-white text-sm cursor-pointer">
             ✕
           </button>
         </div>
       )}
 
-      {/* Authentication Login Modal */}
       <LoginModal
         isOpen={showLoginModal}
         onLoginSuccess={(user) => {
           setCurrentUser(user);
           setCurrentScreen(getDefaultScreenForRole(user.role));
           setShowLoginModal(false);
-          loadData();
           showToast('Authenticated', `Signed in as ${user.name} (${user.role})`);
         }}
       />
 
-      {/* Platform Update & Security Cockpit Modal */}
       <PlatformUpdateModal
         isOpen={showPlatformUpdateModal}
         onClose={() => setShowPlatformUpdateModal(false)}
       />
 
-      {/* SaaS Subscription & License Renewal Modal */}
       <SubscriptionModal
         isOpen={showSubscriptionModal}
         onClose={() => setShowSubscriptionModal(false)}
         subscription={subscription}
+        userRole={currentUser.role}
         onRefresh={() => {
           loadData();
-          showToast('License Updated', 'Store operating license refreshed successfully.');
+          showToast('License Refreshed', 'Store subscription status updated.');
         }}
       />
 
-      {/* Tenant Daraja Direct POS Setup Modal */}
       <DarajaSettingsModal
         isOpen={showDarajaModal}
         onClose={() => setShowDarajaModal(false)}
         onSettingsSaved={() => {
-          showToast('Daraja Configured', 'Store Till credentials encrypted with AES-256-GCM.');
+          loadData();
+          showToast('Integrations Saved', 'M-Pesa / SMS gateway settings encrypted & updated.');
         }}
       />
+
+      {currentUser.role === 'super_admin' && (
+        <SuperAdminModal
+          isOpen={showSuperAdminModal}
+          onClose={() => setShowSuperAdminModal(false)}
+          onRefreshParent={() => loadData()}
+        />
+      )}
     </div>
   );
 }

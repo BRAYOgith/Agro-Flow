@@ -1,8 +1,14 @@
+export type DarajaAccountType = 'BuyGoods' | 'Paybill';
+
 export interface DarajaStkRequest {
   phone: string;
   amount: number;
   accountReference: string;
   transactionDesc?: string;
+  darajaType?: DarajaAccountType;
+  /** For BuyGoods: BusinessShortCode is Head Office / Store Number, PartyB is Till Number */
+  storeNumber?: string;
+  /** Till Number (BuyGoods) or Paybill Shortcode (Paybill) */
   shortcode?: string;
   passkey?: string;
   consumerKey?: string;
@@ -12,6 +18,7 @@ export interface DarajaStkRequest {
 
 export interface DarajaStkResponse {
   success: boolean;
+  mode?: 'live' | 'not_configured' | 'error';
   merchantRequestId: string;
   checkoutRequestId: string;
   responseCode: string;
@@ -20,11 +27,57 @@ export interface DarajaStkResponse {
   error?: string;
 }
 
-export async function getDarajaAccessToken(customKey?: string, customSecret?: string): Promise<string | null> {
-  const key = customKey || process.env.DARAJA_CONSUMER_KEY;
-  const secret = customSecret || process.env.DARAJA_CONSUMER_SECRET;
+export function isPlaceholderSecret(value?: string | null): boolean {
+  if (!value || value.trim() === '') return true;
+  const v = value.trim().toLowerCase();
+  return (
+    v.startsWith('your-') ||
+    v.startsWith('replace-') ||
+    v === 'placeholder' ||
+    v === 'changeme' ||
+    v === 'example'
+  );
+}
 
-  if (!key || !secret) {
+export function formatKenyanPhone(phone: string): string {
+  let clean = String(phone || '').replace(/[^\d]/g, '');
+  if (clean.startsWith('0') && clean.length === 10) {
+    clean = `254${clean.substring(1)}`;
+  } else if ((clean.startsWith('7') || clean.startsWith('1')) && clean.length === 9) {
+    clean = `254${clean}`;
+  }
+  return clean;
+}
+
+export function getDarajaConfigStatus(overrides?: {
+  shortcode?: string | null;
+  passkey?: string | null;
+  consumerKey?: string | null;
+  consumerSecret?: string | null;
+}): { configured: boolean; missing: string[]; environment: 'production' | 'sandbox' } {
+  const shortcode = overrides?.shortcode || process.env.DARAJA_SHORTCODE;
+  const passkey = overrides?.passkey || process.env.DARAJA_PASSKEY;
+  const consumerKey = overrides?.consumerKey || process.env.DARAJA_CONSUMER_KEY;
+  const consumerSecret = overrides?.consumerSecret || process.env.DARAJA_CONSUMER_SECRET;
+
+  const missing: string[] = [];
+  if (isPlaceholderSecret(shortcode)) missing.push('DARAJA_SHORTCODE');
+  if (isPlaceholderSecret(passkey)) missing.push('DARAJA_PASSKEY');
+  if (isPlaceholderSecret(consumerKey)) missing.push('DARAJA_CONSUMER_KEY');
+  if (isPlaceholderSecret(consumerSecret)) missing.push('DARAJA_CONSUMER_SECRET');
+
+  return {
+    configured: missing.length === 0,
+    missing,
+    environment: process.env.DARAJA_ENVIRONMENT === 'production' ? 'production' : 'sandbox',
+  };
+}
+
+export async function getDarajaAccessToken(customKey?: string, customSecret?: string): Promise<string | null> {
+  const key = !isPlaceholderSecret(customKey) ? customKey!.trim() : process.env.DARAJA_CONSUMER_KEY;
+  const secret = !isPlaceholderSecret(customSecret) ? customSecret!.trim() : process.env.DARAJA_CONSUMER_SECRET;
+
+  if (isPlaceholderSecret(key) || isPlaceholderSecret(secret)) {
     return null;
   }
 
@@ -49,25 +102,42 @@ export async function getDarajaAccessToken(customKey?: string, customSecret?: st
 }
 
 export async function initiateDarajaStkPush(params: DarajaStkRequest): Promise<DarajaStkResponse> {
-  const shortcode = params.shortcode || process.env.DARAJA_SHORTCODE;
-  const passkey = params.passkey || process.env.DARAJA_PASSKEY;
+  const configStatus = getDarajaConfigStatus({
+    shortcode: params.shortcode,
+    passkey: params.passkey,
+    consumerKey: params.consumerKey,
+    consumerSecret: params.consumerSecret,
+  });
 
-  if (!shortcode || !passkey) {
+  if (!configStatus.configured) {
     return {
       success: false,
+      mode: 'not_configured',
       merchantRequestId: '',
       checkoutRequestId: '',
-      responseCode: '400',
-      responseDescription: 'Missing Daraja Shortcode or Passkey in configuration.',
-      customerMessage: 'M-Pesa payment gateway is not fully configured in environment.',
-      error: 'Missing DARAJA_SHORTCODE or DARAJA_PASSKEY.',
+      responseCode: 'NOT_CONFIGURED',
+      responseDescription: `Daraja API keys not configured (${configStatus.missing.join(', ')}).`,
+      customerMessage:
+        'Safaricom Daraja API keys are not connected yet. Record the M-Pesa Confirmation Code manually, or plug in your Daraja credentials in Settings -> Integrations / .env.',
+      error: `Daraja API not configured (missing: ${configStatus.missing.join(', ')}).`,
     };
   }
+
+  const shortcode = (!isPlaceholderSecret(params.shortcode) ? params.shortcode! : process.env.DARAJA_SHORTCODE!).trim();
+  const passkey = (!isPlaceholderSecret(params.passkey) ? params.passkey! : process.env.DARAJA_PASSKEY!).trim();
+  const darajaType: DarajaAccountType = params.darajaType === 'Paybill' ? 'Paybill' : 'BuyGoods';
+  const businessShortCode =
+    darajaType === 'BuyGoods' && !isPlaceholderSecret(params.storeNumber)
+      ? params.storeNumber!.trim()
+      : shortcode;
+  const transactionType =
+    darajaType === 'BuyGoods' ? 'CustomerBuyGoodsOnline' : 'CustomerPayBillOnline';
 
   const token = await getDarajaAccessToken(params.consumerKey, params.consumerSecret);
   if (!token) {
     return {
       success: false,
+      mode: 'error',
       merchantRequestId: '',
       checkoutRequestId: '',
       responseCode: '401',
@@ -77,35 +147,45 @@ export async function initiateDarajaStkPush(params: DarajaStkRequest): Promise<D
     };
   }
 
-  const env = process.env.DARAJA_ENVIRONMENT === 'production' ? 'api' : 'sandbox';
-
-  let formattedPhone = params.phone.replace(/\s+/g, '').replace('+', '');
-  if (formattedPhone.startsWith('0')) {
-    formattedPhone = `254${formattedPhone.substring(1)}`;
-  } else if (formattedPhone.startsWith('7') || formattedPhone.startsWith('1')) {
-    formattedPhone = `254${formattedPhone}`;
+  const env = configStatus.environment === 'production' ? 'api' : 'sandbox';
+  const formattedPhone = formatKenyanPhone(params.phone);
+  if (!/^254[17]\d{8}$/.test(formattedPhone)) {
+    return {
+      success: false,
+      mode: 'error',
+      merchantRequestId: '',
+      checkoutRequestId: '',
+      responseCode: '400',
+      responseDescription: 'Invalid Kenyan M-Pesa phone number format.',
+      customerMessage: 'Enter a valid Safaricom number (e.g. 0712345678 or 254712345678).',
+      error: 'Invalid Kenyan M-Pesa phone number.',
+    };
   }
 
   const timestamp = new Date().toISOString().replace(/[^0-9]/g, '').slice(0, 14);
-  const password = Buffer.from(`${shortcode}${passkey}${timestamp}`).toString('base64');
-  const callbackUrl =
-    params.callbackUrl ||
-    process.env.DARAJA_CALLBACK_URL ||
-    `${process.env.APP_URL || 'https://agroflow.co.ke'}/api/payments/mpesa/callback`;
+  const password = Buffer.from(`${businessShortCode}${passkey}${timestamp}`).toString('base64');
+
+  const defaultBaseUrl = (process.env.APP_URL || 'https://agroflow.co.ke').replace(/\/+$/, '');
+  const webhookSecret = process.env.DARAJA_WEBHOOK_SECRET;
+  const defaultCallback = webhookSecret
+    ? `${defaultBaseUrl}/api/payments/mpesa/callback?secret=${encodeURIComponent(webhookSecret)}`
+    : `${defaultBaseUrl}/api/payments/mpesa/callback`;
+
+  const callbackUrl = params.callbackUrl || process.env.DARAJA_CALLBACK_URL || defaultCallback;
 
   try {
     const url = `https://${env}.safaricom.co.ke/mpesa/stkpush/v1/processrequest`;
     const payload = {
-      BusinessShortCode: shortcode,
+      BusinessShortCode: businessShortCode,
       Password: password,
       Timestamp: timestamp,
-      TransactionType: 'CustomerPayBillOnline',
-      Amount: Math.round(params.amount),
+      TransactionType: transactionType,
+      Amount: Math.max(1, Math.round(params.amount)),
       PartyA: formattedPhone,
       PartyB: shortcode,
       PhoneNumber: formattedPhone,
       CallBackURL: callbackUrl,
-      AccountReference: params.accountReference.substring(0, 12),
+      AccountReference: params.accountReference.replace(/[^a-zA-Z0-9_-]/g, '').substring(0, 12) || 'AGROFLOW',
       TransactionDesc: (params.transactionDesc || 'AgroFlow Payment').substring(0, 13),
     };
 
@@ -122,6 +202,7 @@ export async function initiateDarajaStkPush(params: DarajaStkRequest): Promise<D
     if (res.ok && data.ResponseCode === '0') {
       return {
         success: true,
+        mode: 'live',
         merchantRequestId: data.MerchantRequestID,
         checkoutRequestId: data.CheckoutRequestID,
         responseCode: data.ResponseCode,
@@ -132,6 +213,7 @@ export async function initiateDarajaStkPush(params: DarajaStkRequest): Promise<D
 
     return {
       success: false,
+      mode: 'error',
       merchantRequestId: data.MerchantRequestID || '',
       checkoutRequestId: data.CheckoutRequestID || '',
       responseCode: data.ResponseCode || '500',
@@ -142,6 +224,7 @@ export async function initiateDarajaStkPush(params: DarajaStkRequest): Promise<D
   } catch (err: any) {
     return {
       success: false,
+      mode: 'error',
       merchantRequestId: '',
       checkoutRequestId: '',
       responseCode: '500',
